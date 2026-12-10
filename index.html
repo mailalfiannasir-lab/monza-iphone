@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Monza Workspace</title>
+<meta name="theme-color" content="#FBF7F1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Monza">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+:root{--bg:#FBF7F1;--card:#fff;--ink:#2B1A14;--ink2:#3D2A22;--mute:#7A6253;--line:#EDE3D3;--soft:#FBF3E6;--red:#BF1E1E;--redbg:#FBE9E6;--caramel:#C9A27A;--brown:#7A2A1F;--ok:#2f6b3a;--okbg:#e6f1e2;--warn:#8a5a00;--warnbg:#fff0c9;--sat:env(safe-area-inset-top);--sab:env(safe-area-inset-bottom)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:Manrope,-apple-system,system-ui,sans-serif;font-size:15px;line-height:1.4;-webkit-text-size-adjust:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:rgba(251,247,241,.94);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);padding:calc(var(--sat) + 10px) 16px 8px;border-bottom:1px solid var(--line)}
+.top .row{display:flex;align-items:center;gap:10px}
+.top img{height:26px}
+.top h1{font-size:19px;font-weight:800;margin:0;flex:1;letter-spacing:-.2px}
+.top .upd{font-size:12px;color:var(--mute);margin-top:4px;display:flex;gap:6px;align-items:center}
+.top .upd.old{color:var(--warn)}
+.ib{width:36px;height:36px;border-radius:12px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;font-size:17px}
+main{padding:12px 14px calc(84px + var(--sab))}
+.back{display:inline-block;font-size:14px;color:var(--mute);margin:2px 0 10px;font-weight:600}
+.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:14px;margin-bottom:12px}
+.card h2{font-size:15px;margin:0 0 10px;font-weight:800}
+.card h3{font-size:13px;margin:12px 0 6px;color:var(--mute);font-weight:700;text-transform:uppercase;letter-spacing:.4px}
+.hero{background:var(--ink2);color:#fff;border:0}
+.hero .l{font-size:13px;opacity:.75}.hero .v{font-size:28px;font-weight:800;letter-spacing:-.5px;margin-top:2px}
+.hero .s{font-size:12px;opacity:.7;margin-top:4px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px}
+.tile .l{font-size:12px;color:var(--mute);font-weight:600}.tile .v{font-size:17px;font-weight:800;margin-top:3px}
+.tile.warn{background:var(--warnbg);border-color:#f2dc9b}
+.li{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)}
+.li:first-of-type{border-top:0}
+.li .m{flex:1}.li .t{font-weight:700}.li .d{font-size:12.5px;color:var(--mute);margin-top:2px}
+.li .r{text-align:right;white-space:nowrap;font-weight:700}
+.li .r .d{font-weight:400}
+.date{width:46px;flex:none;text-align:center;background:var(--soft);border-radius:12px;padding:5px 0;line-height:1.1}
+.date b{display:block;font-size:18px}.date span{font-size:11px;color:var(--mute);font-weight:700;text-transform:uppercase}
+.chip{display:inline-block;font-size:11.5px;font-weight:700;padding:2px 8px;border-radius:99px;background:var(--soft);color:var(--mute);white-space:nowrap}
+.chip.ok{background:var(--okbg);color:var(--ok)}.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.red{background:var(--redbg);color:var(--red)}.chip.dark{background:#eee6dc;color:var(--ink2)}
+.neg{color:var(--red)}.pos{color:var(--ok)}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:6px 0;font-size:14px}
+.kv span:first-child{color:var(--mute)}.kv b{text-align:right}
+.kv.tot{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;font-weight:800}
+.kv.tot span:first-child{color:var(--ink)}
+.kv.sub{font-size:13px;padding:3px 0 3px 10px}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin:0 -14px 12px;padding:0 14px;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:none;padding:7px 13px;border-radius:99px;background:var(--card);border:1px solid var(--line);font-size:13.5px;font-weight:700;color:var(--mute)}
+.tab.on{background:var(--ink2);border-color:var(--ink2);color:#fff}
+.search{width:100%;padding:10px 13px;border-radius:13px;border:1px solid var(--line);background:var(--card);font:inherit;font-size:16px;margin-bottom:12px;outline:none}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th{text-align:left;color:var(--mute);font-size:12px;font-weight:700;padding:6px 4px;border-bottom:1px solid var(--line)}
+td{padding:7px 4px;border-bottom:1px solid var(--line);vertical-align:top}
+.r{text-align:right;white-space:nowrap}
+tr.hl td{background:var(--soft);font-weight:700}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:13px;border-radius:14px;font-weight:800;font-size:15px;background:var(--card);border:1px solid var(--line);margin-top:10px}
+.btn.pri{background:var(--red);border-color:var(--red);color:#fff}
+.btn.wa{background:#1f7a46;border-color:#1f7a46;color:#fff}
+.hint{font-size:12.5px;color:var(--mute);margin:8px 0 0}
+.box{border-radius:13px;padding:10px 12px;font-size:13.5px;margin-bottom:12px}
+.box.warn{background:var(--warnbg);color:var(--warn)}.box.bad{background:var(--redbg);color:var(--red)}.box.ok{background:var(--okbg);color:var(--ok)}
+.empty{text-align:center;color:var(--mute);padding:22px 8px;font-size:14px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;background:rgba(255,255,255,.96);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border-top:1px solid var(--line);padding:6px 6px calc(6px + var(--sab))}
+.nav a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;font-weight:700;color:var(--mute);padding:4px 0}
+.nav a svg{width:23px;height:23px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav a.on{color:var(--red)}
+.bar{height:10px;border-radius:6px;background:var(--soft);overflow:hidden;display:flex}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mute);margin-top:8px}
+.legend span::before{content:'';display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:5px;background:var(--c)}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(80px + var(--sab));z-index:9;background:var(--ink2);color:#fff;padding:12px 14px;border-radius:14px;font-size:14px;font-weight:600;opacity:0;transform:translateY(10px);transition:.25s;pointer-events:none}
+.toast.on{opacity:1;transform:none}
+.sel{width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);font:inherit;font-size:16px}
+label.f{display:block;font-size:13px;font-weight:700;color:var(--mute);margin:10px 0 4px}
+.welcome{text-align:center;padding:30px 10px 10px}
+.welcome img{height:54px;margin-bottom:14px}
+.welcome h2{font-size:21px;margin:0 0 6px}
+ol.steps{padding-left:20px;margin:6px 0;font-size:14px}ol.steps li{margin:5px 0}
+.mini{font-size:12px;color:var(--mute)}
+</style>
+</head>
+<body>
+<header class="top"><div class="row"><img src="logo-red.png" alt="Monza"><h1 id="ttl">Beranda</h1><button class="ib" id="btnUpd" aria-label="Perbarui data">↻</button></div><div class="upd" id="upd"></div></header>
+<main id="view"></main>
+<nav class="nav" id="nav">
+  <a href="#/" data-t="beranda"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</a>
+  <a href="#/event" data-t="event"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Event</a>
+  <a href="#/invoice" data-t="invoice"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h5"/></svg>Invoice</a>
+  <a href="#/kas" data-t="kas"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M16 13h2M3 10h18"/></svg>Kas</a>
+  <a href="#/laporan" data-t="laporan"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Laporan</a>
+</nav>
+<div class="toast" id="toast"></div>
+<input type="file" id="fileIn" accept=".json,application/json" hidden>
+<script src="iphone.js"></script>
+</body>
+</html>

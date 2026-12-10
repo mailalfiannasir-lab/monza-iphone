@@ -1,0 +1,15 @@
+{
+  "name": "Monza Workspace",
+  "short_name": "Monza",
+  "description": "Monza Coffee Workspace untuk iPhone – lihat event, invoice, kas, dan laporan.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#FBF7F1",
+  "theme_color": "#FBF7F1",
+  "lang": "id",
+  "icons": [
+    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
