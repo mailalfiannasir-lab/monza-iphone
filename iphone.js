@@ -231,13 +231,21 @@ V.invoice = q => {
   <div class="card" id="hasil">${rows.length ? rows.map(invRow).join('') : kosong('Tidak ada invoice di sini.')}</div>`;
 };
 // pesan WA – sama dengan tombol di modul Invoice laptop
+// V14: format pesan WA (sama dengan laptop). Batas pelunasan hanya ditulis bila diisi; rekening dari Data Monza.
+const rekTxt = P => P.rek ? `transfer ${P.bank || 'BCA'} ${P.rek} a.n. ${P.an}` : '';
 function waInvoice(x) {
-  const P = D.profil, riw = x.pays.map(p => `- ${p.k} (${fDate(p.t)}): ${rp(p.n)}`).join('\n');
-  return `Halo ${x.pic || x.eo || ''}, berikut invoice dari ${P.nama || 'Monza Coffee'}.\nNo: ${x.no || '-'}\nAcara: ${x.acara || '-'} (${fDate(x.tglEv)})\nTotal tagihan: ${x.tot ? rp(x.tot) : '-'}\nRiwayat pembayaran:\n${riw || '-'}\nTotal diterima: ${x.paid ? rp(x.paid) : '-'}\nSisa tagihan: ${x.tot ? rp(Math.max(x.tot - x.paid, 0)) : '-'}${x.jatuh ? '\nBatas pelunasan: ' + fDate(x.jatuh) : ''}${P.rek ? `\nPembayaran: transfer ${P.bank} ${P.rek} a.n. ${P.an}${P.qris ? ' atau QRIS (ada di invoice)' : ''}` : ''}\nTerima kasih 🙏`;
+  const P = D.profil, riw = x.pays.map(p => `• ${p.k} (${fDate(p.t)}): ${rp(p.n)}`).join('\n');
+  return [`Halo ${x.pic || x.eo || 'Kak'}, berikut invoice dari ${P.nama || 'Monza Coffee'}.`, '',
+    `No: ${x.no || '-'}`, `Acara: ${x.acara || '-'}${x.tglEv ? ' - ' + fDate(x.tglEv) : ''}`, `Total tagihan: ${rp(x.tot)}`, '',
+    'Riwayat pembayaran:', riw || '• Belum ada pembayaran', `Total diterima: ${rp(x.paid)}`, '',
+    `Sisa tagihan: ${rp(Math.max(x.tot - x.paid, 0))}`, ...(x.jatuh ? [`Batas pelunasan: ${fDate(x.jatuh)}`] : []),
+    ...(rekTxt(P) ? ['', `Pembayaran: ${rekTxt(P)}`] : ['']), 'Terima kasih 🙏'].join('\n');
 }
 function waPengingat(x) {
-  const P = D.profil, lewat = x.late;
-  return `Halo ${x.pic || x.eo || 'Kak'}, semoga sehat selalu. Kami dari ${P.nama || 'Monza Coffee'} ingin mengingatkan pelunasan untuk ${x.acara || 'acara'}${x.tglEv ? ' pada ' + fDate(x.tglEv) : ''}.\n\nNo. invoice: ${x.no || '-'}\nTotal tagihan: ${rp(x.tot)}\nSudah dibayar: ${x.paid ? rp(x.paid) : 'Rp 0'}\nSisa tagihan: ${rp(x.sisa)}\n${x.jatuh ? (lewat ? 'Batas pelunasan (' + fDate(x.jatuh) + ') sudah terlewat, mohon pelunasan dapat segera dilakukan.' : 'Batas pelunasan: ' + fDate(x.jatuh) + ' (H-14 sebelum acara).') : 'Sesuai ketentuan, pelunasan paling lambat H-14 sebelum acara.'}${P.rek ? `\n\nPembayaran bisa melalui transfer ${P.bank} ${P.rek} a.n. ${P.an}${P.qris ? ' atau QRIS (ada di invoice)' : ''}.` : ''}\n\nMohon kirimkan bukti bayar setelah transfer ya. Terima kasih 🙏`;
+  const P = D.profil;
+  return [`Halo ${x.pic || x.eo || 'Kak'}, semoga sehat selalu. Kami dari ${P.nama || 'Monza Coffee'} ingin mengingatkan pelunasan untuk ${x.acara || 'acara'}${x.tglEv ? ' pada ' + fDate(x.tglEv) : ''}.`, '',
+    `No. invoice: ${x.no || '-'}`, `Total tagihan: ${rp(x.tot)}`, `Sudah dibayar: ${rp(x.paid)}`, `Sisa tagihan: ${rp(x.sisa)}`, ...(x.jatuh ? [`Batas pelunasan: ${fDate(x.jatuh)}`] : []),
+    ...(rekTxt(P) ? ['', `Pembayaran bisa melalui ${rekTxt(P)}.`] : []), '', 'Mohon kirimkan bukti bayar setelah transfer ya. Terima kasih 🙏'].join('\n');
 }
 const waNo = t => { let d = String(t || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '62' + d.slice(1); else if (d.startsWith('8')) d = '62' + d; return d.length >= 9 ? d : ''; };
 const waLink = (telp, msg) => 'https://wa.me/' + waNo(telp) + '?text=' + encodeURIComponent(msg);

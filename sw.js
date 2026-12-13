@@ -1,6 +1,6 @@
 // Monza Workspace iPhone – simpan tampilan aplikasi agar bisa dibuka tanpa internet.
 // Naikkan VERSI setiap ada perubahan file agar iPhone mengambil versi baru.
-const VERSI = 'monza-iphone-v13.0.1';
+const VERSI = 'monza-iphone-v14.0.0';
 const FILES = ['./', 'index.html', 'iphone.js', 'manifest.webmanifest', 'logo-red.png', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSI).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== VERSI).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
