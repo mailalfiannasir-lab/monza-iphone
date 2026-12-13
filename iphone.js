@@ -99,7 +99,9 @@ async function msAmbil(diam) {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + at } });
     if (r.status === 404) throw new Error('File data tidak ditemukan di OneDrive. Cek lokasi file di Pengaturan, dan buka aplikasi laptop V13 sekali.');
     if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
-    const lama = pakaiData(await r.text(), 'ms'); if (!diam) toast(lama ? 'Data di OneDrive lebih lama dari yang tersimpan.' : 'Data diperbarui dari OneDrive.'); render(); return true;
+    const lama = pakaiData(await r.text(), 'ms');
+    let op = false; try { op = await segarkanOp(at); } catch (e) { /* tetap pakai data laptop */ }
+    if (!diam) toast(lama ? 'Data di OneDrive lebih lama dari yang tersimpan.' : op ? 'Data diperbarui dari OneDrive (Bahan, Set, Menu, Peralatan langsung terbaru).' : 'Data diperbarui dari OneDrive.'); render(); return true;
   } catch (e) { if (!diam) toast(e.message || 'Tidak bisa mengambil data (cek internet).', 4500); return false; }
 }
 const msMasuk = () => !!LS.get(K_TOK, null);
@@ -342,7 +344,7 @@ V.atur = () => {
   ${D ? `<div class="card"><h2>Data yang tampil</h2>${kv('Dibuat di laptop', new Date(D.dibuat).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}${kv('Perangkat', esc(D.dev || '—'))}${kv('Versi aplikasi laptop', esc(D.appv || '—'))}${kv('Diambil lewat', D._sumber === 'ms' ? 'Login Microsoft' : 'File')}${kv('Isi', D.events.length + ' event · ' + D.invoices.length + ' invoice · ' + D.kas.length + ' catatan kas')}
     <button class="btn" data-act="hapus">Hapus data dari iPhone ini</button></div>` : ''}
   ${D && D.akun && D.akun.length ? `<div class="card"><h2>Akun</h2>${SES ? kv('Masuk sebagai', esc(SES.nama) + ' · ' + esc(PERAN_L[SES.peran])) + '<button class="btn" data-act="iphkeluar">Keluar / ganti akun</button>' : '<p class="hint" style="margin:0">Belum masuk.</p><a class="btn pri" href="#/">Masuk</a>'}${SES ? `<a class="btn" href="#/antrean">Antrean ubahan (${antre().length})</a>` : ''}<p class="hint">Saat aplikasi ditutup penuh lalu dibuka lagi, iPhone meminta masuk lagi – sama seperti di laptop.</p></div>` : ''}
-  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V18. Masuk di awal seperti di laptop; tombol tambah, ubah, dan hapus mengikuti peran. Event, Invoice, Kas (Commerce &amp; Finance); closing, Bahan, Set Kemasan, Menu &amp; Resep, Peralatan (Operation) – aturannya sama dengan laptop. Setiap simpan masuk antrean. Bila masuk Microsoft: Bahan, Set Kemasan, Menu &amp; Resep, dan Peralatan langsung tersimpan di OneDrive tanpa laptop; Event, Invoice, Kas, Closing dikirim sebagai file dan diterapkan laptop saat dibuka. Tanpa masuk Microsoft: semuanya lewat file ke OneDrive › Masukan iPhone. Klien/EO, Paket, Penawaran, Promo, HPP &amp; Harga Jual, impor GoPay, PDF, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
+  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V18.1. Masuk di awal seperti di laptop; tombol tambah, ubah, dan hapus mengikuti peran. Event, Invoice, Kas (Commerce &amp; Finance); closing, Bahan, Set Kemasan, Menu &amp; Resep, Peralatan (Operation) – aturannya sama dengan laptop. Setiap simpan masuk antrean. Bila masuk Microsoft: Bahan, Set Kemasan, Menu &amp; Resep, dan Peralatan langsung tersimpan di OneDrive tanpa laptop; Event, Invoice, Kas, Closing dikirim sebagai file dan diterapkan laptop saat dibuka. Tanpa masuk Microsoft: semuanya lewat file ke OneDrive › Masukan iPhone. Klien/EO, Paket, Penawaran, Promo, HPP &amp; Harga Jual, impor GoPay, PDF, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
 };
 
 function vSelamat() {
@@ -705,16 +707,31 @@ async function gTulisRec(at, rel, obj, etag) { // 'ok' | 'konflik'
   if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
   return 'ok';
 }
-async function gDaftarRec(at, dir) { // baca semua berkas json di satu folder data
-  const h = { Authorization: 'Bearer ' + at }, out = [];
-  let url = gU(dir, '/children?$select=name&$top=200');
+async function gDaftarRec(at, dir) { // baca semua berkas json di satu folder data (paralel, 6 sekaligus)
+  const h = { Authorization: 'Bearer ' + at }, names = [];
+  let url = gU(dir, '/children?$select=name,file&$top=200');
   while (url) {
-    const r = await fetch(url, { headers: h }); if (r.status === 404) return out; if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
+    const r = await fetch(url, { headers: h }); if (r.status === 404) return []; if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
     const j = await r.json();
-    for (const f of (j.value || [])) if (/\.json$/.test(f.name) && !/\.tmp-/.test(f.name)) { const c = await fetch(gU(dir + '/' + f.name, '/content'), { headers: h }); if (c.ok) { try { out.push(JSON.parse(await c.text())); } catch (e) { /* berkas rusak: lewati */ } } }
+    for (const f of (j.value || [])) if (/\.json$/.test(f.name) && !/\.tmp-/.test(f.name)) names.push(f.name);
     url = j['@odata.nextLink'] || '';
   }
+  const out = []; let i = 0;
+  const kerja = async () => { while (i < names.length) { const n = names[i++]; const c = await fetch(gU(dir + '/' + n, '/content'), { headers: h }); if (!c.ok) continue; try { const o = JSON.parse(await c.text()); if (o && o.id && safeId(o.id) + '.json' === n) out.push(o); } catch (e) { /* berkas sedang disinkronkan / rusak: lewati */ } } };
+  await Promise.all(Array.from({ length: Math.min(6, names.length) }, kerja));
   return out;
+}
+// V18.1: ↻ juga membaca langsung folder Operation di OneDrive, agar ubahan dari iPhone tidak "hilang"
+// sebelum laptop Admin membuat ulang Monza iPhone Data.json.
+async function segarkanOp(at) {
+  const R = RAW(); if (!R || !R.bahan) return false;
+  const [bahan, setkemasan, menu, peralatan] = await Promise.all(['bahan', 'setkemasan', 'menu', 'peralatan'].map(c => gDaftarRec(at, DIR_OP[c])));
+  const urut = a => a.sort((x, y) => String(x.nama || '').localeCompare(String(y.nama || '')));
+  if (bahan.length || !R.bahan.length) R.bahan = urut(bahan);
+  if (setkemasan.length || !R.setkemasan.length) R.setkemasan = urut(setkemasan);
+  if (peralatan.length || !R.peralatan.length) R.peralatan = urut(peralatan);
+  if (menu.length || !R.menu.length) { const lama = Object.fromEntries(R.menu.map(m => [m.id, m])); R.menu = urut(menu.map(m => ({ id: m.id, nama: m.nama || '', harga: lama[m.id] ? lama[m.id].harga : num(m.harga), aktif: m.aktif !== false, resep: m.resep || [], catatan: m.catatan || '', _rev: m._rev || 0 }))); }
+  D._opLangsung = new Date().toISOString(); LS.set(K_DATA, D); return true;
 }
 const jejakIph = cur => ({ _rev: ((cur && cur._rev) || 0) + 1, _upd: new Date().toISOString(), _dev: 'iPhone', _by: SES.nama, _peran: SES.peran, _via: 'iPhone' });
 const bacaCache = at => { const m = {}; return async (col, id) => { const k = col + '/' + id; if (!(k in m)) m[k] = id ? ((await gBaca(at, DIR_OP[col] + '/' + safeId(id) + '.json')) || {}).data || null : null; return m[k]; }; };
