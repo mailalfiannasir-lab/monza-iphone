@@ -1,7 +1,7 @@
 {
   "name": "Monza Workspace",
   "short_name": "Monza",
-  "description": "Monza Coffee Workspace untuk iPhone – lihat event, invoice, kas, laporan, dan kirim input ke laptop.",
+  "description": "Monza Coffee Workspace untuk iPhone – lihat & ubah event, invoice, kas, dan closing; laporan.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

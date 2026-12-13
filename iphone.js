@@ -1,4 +1,4 @@
-// Monza Workspace iPhone (V15: melihat + input tahap 1 lewat antrean ke laptop)
+// Monza Workspace iPhone (V16: melihat + tambah/ubah/hapus di dalam menu Event, Invoice, Kas; lewat antrean ke laptop)
 // Membaca file "Monza iPhone Data.json" yang dibuat aplikasi laptop (folder data › Ringkasan iPhone).
 // Sumber data: (1) file dipilih lewat aplikasi Files (OneDrive), atau (2) login Microsoft → diambil otomatis dari OneDrive.
 // Semua angka sudah dihitung oleh aplikasi laptop; halaman ini hanya menampilkan, menjumlahkan per rentang, dan menyusun pesan WA.
@@ -180,7 +180,7 @@ V.event = q => {
   const tab = EV_TABS.find(x => x[0] === q.get('t')) || EV_TABS[0];
   const cocok = e => !cariEv || [e.nama, e.eo, e.lokasi, e.id].join(' ').toLowerCase().includes(cariEv.toLowerCase());
   const rows = D.events.filter(tab[2]).filter(cocok).sort((a, b) => tab[0] === 'depan' || tab[0] === 'closing' ? a.tgl.localeCompare(b.tgl) : b.tgl.localeCompare(a.tgl));
-  return `<div class="tabs">${EV_TABS.map(([k, l, f]) => `<a class="tab${k === tab[0] ? ' on' : ''}" href="#/event?t=${k}">${l} <span style="opacity:.6">${D.events.filter(f).length}</span></a>`).join('')}</div>
+  return `${bisa('cf') ? '<a class="btn pri" href="#/event/baru" style="margin:0 0 12px">+ Event baru</a>' : ''}<div class="tabs">${EV_TABS.map(([k, l, f]) => `<a class="tab${k === tab[0] ? ' on' : ''}" href="#/event?t=${k}">${l} <span style="opacity:.6">${D.events.filter(f).length}</span></a>`).join('')}</div>
   <input class="search" id="cari" data-cari="ev" placeholder="Cari acara, klien, lokasi…" value="${esc(cariEv)}">
   <div class="card" id="hasil">${rows.length ? rows.map(evRow).join('') : kosong('Tidak ada event di sini.')}</div>`;
 };
@@ -192,17 +192,18 @@ function kebutTeks(e) {
 V.eventDetail = id => {
   const e = D.events.find(x => x.id === id); if (!e) return kosong('Event tidak ditemukan di data ini.');
   const inv = e.inv && D.invoices.find(x => x.no === e.inv.no);
-  let h = `<a class="back" href="#/event">← Kembali ke daftar</a>
+  let h = `<a class="back" href="#/event">← Kembali ke daftar</a>${aksiEvent(e)}
   <div class="card"><div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${evChip(e)}${jenisChip(e.jenis)}</div><h2 style="font-size:19px;margin-bottom:6px">${esc(e.nama)}</h2>
     ${kv('Tanggal', fDate(e.tgl) + (e.tglAkhir ? ' – ' + fDate(e.tglAkhir) : ''))}${e.eo ? kv('Klien / EO', esc(e.eo)) : ''}${e.pic ? kv('PIC', esc(e.pic)) : ''}${e.telp ? kv('Telepon', `<a href="tel:${esc(e.telp.replace(/[^\d+]/g, ''))}" style="color:var(--red)">${esc(e.telp)}</a>`) : ''}${e.lokasi ? kv('Lokasi', esc(e.lokasi)) : ''}
     ${e.catatan ? `<p class="hint">${esc(e.catatan)}</p>` : ''}</div>`;
+  h += aksiClosing(e);
   if (e.err) h += `<div class="box warn">Sebagian hitungan event ini tidak bisa dibuat di laptop (${esc(e.err)}). Buka event ini di laptop untuk dicek.</div>`;
   if (e.hasil) { const x = e.hasil; h += `<div class="card"><h2>Hasil closing</h2>${kv(e.jenis === 'percup' ? 'Cup terjual' : 'Pax tersaji', fQ(x.cup))}${kv('Omzet (pendapatan kotor)', rp(x.omzet))}${x.hpp ? kv('HPP (modal bahan resep)', '− ' + rp(x.hpp)) : ''}${kv('Biaya event' + (x.bagi ? ' (termasuk bagi hasil ' + rp(x.bagi) + ')' : ''), '− ' + rp(x.biaya))}${kv('Laba bersih', `<span class="${sign(x.laba)}">${rp(x.laba)}</span>`, 'tot')}<p class="hint">Cara hitung: modal ${x.mode === 'aktual' ? 'aktual (belanja nyata)' : 'resep (HPP)'}.</p></div>`; }
   if (e.jenis === 'paket') {
     h += `<div class="card"><h2>Nilai deal</h2>${(e.deal || []).map(l => kv(esc(l.d) + (l.q > 1 ? ' × ' + l.q : ''), l.n ? `<span class="${l.n < 0 ? 'neg' : ''}">${rp(l.n)}</span>` : 'Gratis')).join('') || '<p class="hint">Paket belum dipilih.</p>'}${kv('Nilai deal', rp(e.nilai), 'tot')}${kv('Jumlah pax' + (e.bonus ? ' (termasuk ' + e.bonus + ' bonus)' : ''), e.pax || '—')}${e.komp ? `<p class="hint">Komposisi menu: ${esc(e.komp)}</p>` : ''}</div>`;
     if (e.selisih) h += `<div class="box warn">Total invoice (${rp(e.selisih.inv)}) berbeda dengan nilai deal event (${rp(e.selisih.deal)}). Samakan di laptop.</div>`;
     if (e.perk && !e.hasil) { const k = e.perk; h += `<div class="card"><h2>Perkiraan laba</h2>${kv('Nilai deal', rp(e.nilai))}${kv('Perkiraan modal bahan', '− ' + rp(k.modal))}${kv('Perkiraan untung kotor', `<span class="${sign(k.untung)}">${rp(k.untung)}</span>`, 'tot')}${(e.estBiaya || []).map(b => kv(esc(b.ket), b.n ? rp(b.n) : 'belum diisi', 'sub')).join('')}${kv('Perkiraan biaya event', '− ' + rp(k.biaya))}${kv('Perkiraan laba bersih', `<span class="${sign(k.laba)}">${rp(k.laba)}</span>`, 'tot')}<p class="hint">${k.lengkap ? '' : 'HPP menu belum lengkap – modal bisa lebih besar. '}Laba bersih = nilai deal − modal bahan − biaya event. Angka aktual dihitung saat closing.</p></div>`; }
-    h += `<div class="card"><h2>Invoice</h2>${inv ? `${invRow(inv)}` : '<p class="hint" style="margin:0">Belum ada invoice untuk event ini. Invoice dibuat di laptop (Finance › Invoice).</p>'}</div>`;
+    h += `<div class="card"><h2>Invoice</h2>${inv ? `${invRow(inv)}` : `<p class="hint" style="margin:0">Belum ada invoice untuk event ini.</p>${bisa('cf') && e.st !== 'batal' ? btnA('#/invoice/baru?ev=' + encodeURIComponent(e.id), 'Buat invoice dari event ini', 'pri') : ''}`}</div>`;
   } else {
     h += `<div class="card"><h2>Menu & harga per cup</h2>${(e.menu || []).length ? `<table><thead><tr><th>Menu</th><th class="r">Harga</th><th class="r">Perkiraan cup</th></tr></thead><tbody>${e.menu.map(m => `<tr><td>${esc(m.nama)}</td><td class="r">${m.harga ? rp(m.harga) : '—'}</td><td class="r">${m.cup || '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">Menu belum dipilih.</p>'}
       ${e.sewa ? kv('Sewa / fee booth ke panitia', rp(e.sewa)) : ''}${e.bagiPct ? kv('Bagi hasil ke panitia', fQ(e.bagiPct) + '% dari penjualan') : ''}</div>`;
@@ -225,7 +226,7 @@ V.invoice = q => {
   const cocok = x => !cariInv || [x.no, x.eo, x.acara, x.pic].join(' ').toLowerCase().includes(cariInv.toLowerCase());
   const rows = D.invoices.filter(tab[2]).filter(cocok).sort((a, b) => tab[0] === 'belum' || tab[0] === 'lewat' ? String(a.jatuh || '9').localeCompare(String(b.jatuh || '9')) : String(b.tglEv || b.tgl).localeCompare(String(a.tglEv || a.tgl)));
   const sisa = D.invoices.filter(x => !x.batal && x.sisa > 0).reduce((a, x) => a + x.sisa, 0);
-  return `<div class="card hero"><div class="l">Sisa tagihan belum lunas</div><div class="v">${rp(sisa)}</div><div class="s">${D.invoices.filter(INV_TABS[0][2]).length} invoice · ${D.invoices.filter(x => x.late).length} lewat batas pelunasan</div></div>
+  return `${bisa('cf') ? '<a class="btn pri" href="#/invoice/baru" style="margin:0 0 12px">+ Invoice baru</a>' : ''}<div class="card hero"><div class="l">Sisa tagihan belum lunas</div><div class="v">${rp(sisa)}</div><div class="s">${D.invoices.filter(INV_TABS[0][2]).length} invoice · ${D.invoices.filter(x => x.late).length} lewat batas pelunasan</div></div>
   <div class="tabs">${INV_TABS.map(([k, l, f]) => `<a class="tab${k === tab[0] ? ' on' : ''}" href="#/invoice?t=${k}">${l} <span style="opacity:.6">${D.invoices.filter(f).length}</span></a>`).join('')}</div>
   <input class="search" id="cari" data-cari="inv" placeholder="Cari nomor, klien, acara…" value="${esc(cariInv)}">
   <div class="card" id="hasil">${rows.length ? rows.map(invRow).join('') : kosong('Tidak ada invoice di sini.')}</div>`;
@@ -252,7 +253,8 @@ const waLink = (telp, msg) => 'https://wa.me/' + waNo(telp) + '?text=' + encodeU
 V.invoiceDetail = no => {
   const x = D.invoices.find(v => v.no === no); if (!x) return kosong('Invoice tidak ditemukan di data ini.');
   const ev = x.eventId && D.events.find(e => e.id === x.eventId), bisaIngat = !x.batal && x.sisa > 0;
-  return `<a class="back" href="#/invoice">← Kembali ke daftar</a>
+  const ubh = bisa('cf') && rInv(x.no) ? `${pendChip('invoices', x.no)}<div class="row2">${!x.batal && x.sisa > 0 ? btnA('#/invoice/' + encodeURIComponent(x.no) + '/ubah?bayar=1', 'Catat pembayaran', 'pri') : ''}${btnA('#/invoice/' + encodeURIComponent(x.no) + '/ubah', 'Ubah atau hapus')}</div>` : '';
+  return `<a class="back" href="#/invoice">← Kembali ke daftar</a>${ubh}
   <div class="card"><div style="margin-bottom:6px">${invChip(x)}</div><h2 style="font-size:19px;margin-bottom:6px">${esc(x.no)}</h2>
     ${kv('Klien / EO', esc(x.eo || '—'))}${x.pic ? kv('PIC', esc(x.pic)) : ''}${x.telp ? kv('Telepon', `<a href="tel:${esc(x.telp.replace(/[^\d+]/g, ''))}" style="color:var(--red)">${esc(x.telp)}</a>`) : ''}${kv('Acara', esc(x.acara || '—'))}${kv('Tanggal acara', fDate(x.tglEv))}${x.lokasi ? kv('Lokasi', esc(x.lokasi)) : ''}${kv('Tanggal invoice', fDate(x.tgl))}${x.jatuh ? kv('Batas pelunasan', `<span class="${x.late ? 'neg' : ''}">${fDate(x.jatuh)}</span>`) : ''}
     ${ev ? `<a class="btn" href="#/event/${encodeURIComponent(ev.id)}">Lihat event</a>` : ''}</div>
@@ -262,7 +264,7 @@ V.invoiceDetail = no => {
   <div class="card"><h2>Kirim lewat WhatsApp</h2>
     <a class="btn wa" href="${esc(waLink(x.telp, waInvoice(x)))}" target="_blank" rel="noopener">Kirim ringkasan invoice</a>
     ${bisaIngat ? `<a class="btn wa" href="${esc(waLink(x.telp, waPengingat(x)))}" target="_blank" rel="noopener">Kirim pengingat pelunasan</a>` : ''}
-    <p class="hint">WhatsApp terbuka dengan pesan siap kirim${waNo(x.telp) ? ' ke ' + esc(x.telp) : ' (nomor belum diisi di invoice – pilih kontak di WhatsApp)'}; periksa dulu sebelum menekan kirim. PDF invoice dan pencatatan pembayaran tetap di laptop.</p></div>`;
+    <p class="hint">WhatsApp terbuka dengan pesan siap kirim${waNo(x.telp) ? ' ke ' + esc(x.telp) : ' (nomor belum diisi di invoice – pilih kontak di WhatsApp)'}; periksa dulu sebelum menekan kirim. PDF invoice tetap dibuat di laptop.</p></div>`;
 };
 
 V.kas = () => {
@@ -270,11 +272,11 @@ V.kas = () => {
   const L = D.kas.filter(e => e.tgl >= R.a && e.tgl <= R.z);
   const masuk = L.filter(e => e.jenis === 'masuk').reduce((a, e) => a + e.n, 0), keluar = L.filter(e => e.jenis === 'keluar').reduce((a, e) => a + e.n, 0);
   const semua = R.r === 'semua';
-  return `<div class="card hero"><div class="l">Saldo semua dompet sekarang</div><div class="v">${rp(D.dompet.reduce((a, d) => a + d.saldo, 0))}</div><div class="s">${D.dompet.map(d => esc(d.nama.replace('Saldo ', '').replace('Rekening ', '')) + ' ' + rp(d.saldo)).join(' · ')}</div></div>
+  return `${bisa('cf') ? '<a class="btn pri" href="#/kas/baru" style="margin:0 0 12px">+ Catatan kas</a>' : ''}<div class="card hero"><div class="l">Saldo semua dompet sekarang</div><div class="v">${rp(D.dompet.reduce((a, d) => a + d.saldo, 0))}</div><div class="s">${D.dompet.map(d => esc(d.nama.replace('Saldo ', '').replace('Rekening ', '')) + ' ' + rp(d.saldo)).join(' · ')}</div></div>
   ${rgBar('kas', R)}
   <div class="grid2">${semua ? '' : `<div class="tile"><div class="l">Saldo awal</div><div class="v">${rp(total(awal))}</div></div>`}<div class="tile"><div class="l">Masuk</div><div class="v pos">${rp(masuk)}</div></div><div class="tile"><div class="l">Keluar</div><div class="v neg">${rp(keluar)}</div></div>${semua ? '' : `<div class="tile"><div class="l">Saldo akhir</div><div class="v">${rp(total(akhir))}</div></div>`}</div>
-  <div class="card"><h2>Catatan kas · ${esc(R.label)}</h2>${L.length ? L.map(e => `<div class="li"><div class="m"><div class="t">${esc(e.kat)}</div><div class="d">${fDate(e.tgl, 1)} · ${e.jenis === 'pindah' ? esc(dNama(e.dompet)) + ' → ' + esc(dNama(e.ke)) : esc(dNama(e.dompet))}</div>${e.ket ? `<div class="d">${esc(e.ket)}</div>` : ''}</div><div class="r ${e.jenis === 'masuk' ? 'pos' : e.jenis === 'keluar' ? 'neg' : ''}">${e.jenis === 'masuk' ? '+' : e.jenis === 'keluar' ? '−' : ''}${rp(e.n).replace('Rp', 'Rp')}</div></div>`).join('') : kosong('Tidak ada catatan kas di rentang ini.')}</div>
-  <p class="hint">Catatan kas otomatis (invoice, closing, peralatan) dan catatan manual dari laptop. Menambah catatan kas tetap di laptop.</p>`;
+  <div class="card"><h2>Catatan kas · ${esc(R.label)}</h2>${L.length ? L.map(e => `<${e.id && bisa('cf') ? `a href="#/kas/${encodeURIComponent(e.id)}"` : 'div'} class="li"><div class="m"><div class="t">${esc(e.kat)}</div><div class="d">${fDate(e.tgl, 1)} · ${e.jenis === 'pindah' ? esc(dNama(e.dompet)) + ' → ' + esc(dNama(e.ke)) : esc(dNama(e.dompet))}</div>${e.ket ? `<div class="d">${esc(e.ket)}</div>` : ''}</div><div class="r ${e.jenis === 'masuk' ? 'pos' : e.jenis === 'keluar' ? 'neg' : ''}">${e.jenis === 'masuk' ? '+' : e.jenis === 'keluar' ? '−' : ''}${rp(e.n).replace('Rp', 'Rp')}</div></${e.id && bisa('cf') ? 'a' : 'div'}>`).join('') : kosong('Tidak ada catatan kas di rentang ini.')}</div>
+  <p class="hint">Catatan manual bisa diketuk untuk diubah atau dihapus. Catatan otomatis (invoice, closing, peralatan) berubah dari sumbernya.</p>`;
 };
 
 function trenSvg(xs) {
@@ -319,7 +321,8 @@ V.atur = () => {
   </div>
   ${D ? `<div class="card"><h2>Data yang tampil</h2>${kv('Dibuat di laptop', new Date(D.dibuat).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}${kv('Perangkat', esc(D.dev || '—'))}${kv('Versi aplikasi laptop', esc(D.appv || '—'))}${kv('Diambil lewat', D._sumber === 'ms' ? 'Login Microsoft' : 'File')}${kv('Isi', D.events.length + ' event · ' + D.invoices.length + ' invoice · ' + D.kas.length + ' catatan kas')}
     <button class="btn" data-act="hapus">Hapus data dari iPhone ini</button></div>` : ''}
-  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V15. Bisa melihat data dan mengirim input tahap 1 (pembayaran invoice, catatan Kas, klien baru, event baru, biaya & penjualan di draf closing) lewat tombol ＋. Input masuk antrean, lalu dikirim sebagai file ke OneDrive › Masukan iPhone dan diterapkan laptop saat dibuka. Penawaran, resep, harga, impor GoPay, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
+  ${D && D.akun && D.akun.length ? `<div class="card"><h2>Akun untuk mengubah data</h2>${SES ? kv('Masuk sebagai', esc(SES.nama) + ' · ' + esc(PERAN_L[SES.peran])) + '<button class="btn" data-act="iphkeluar">Keluar</button>' : '<p class="hint" style="margin:0">Belum masuk. Tombol tambah/ubah di menu Event, Invoice, dan Kas akan meminta kata sandi.</p><a class="btn" href="#/masuk?k=%23%2Fatur">Masuk</a>'}<a class="btn" href="#/antrean">Antrean ubahan (${antre().length})</a></div>` : ''}
+  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V16. Tambah, ubah, dan hapus di dalam menu Event (termasuk draf closing), Invoice, dan Kas – aturannya sama dengan laptop. Setiap simpan masuk antrean, lalu dikirim sebagai file ke OneDrive › Masukan iPhone dan diterapkan laptop saat dibuka. Penawaran, resep, harga, impor GoPay, PDF, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
 };
 
 function vSelamat() {
@@ -332,7 +335,7 @@ function vSelamat() {
 }
 
 // ---------- Rute ----------
-const TTL = { beranda: 'Beranda', event: 'Event', invoice: 'Invoice', kas: 'Kas', laporan: 'Laporan', atur: 'Pengaturan', input: 'Input' };
+const TTL = { beranda: 'Beranda', event: 'Event', invoice: 'Invoice', kas: 'Kas', laporan: 'Laporan', atur: 'Pengaturan', masuk: 'Masuk', antrean: 'Antrean' };
 function render() {
   const h = location.hash.slice(1) || '/', [p, qs] = h.split('?'), q = new URLSearchParams(qs || ''), seg = p.split('/').filter(Boolean).map(decodeURIComponent);
   const page = seg[0] || 'beranda', view = $('#view');
@@ -344,13 +347,19 @@ function render() {
     upd.className = 'upd' + (lama ? ' old' : '');
     upd.innerHTML = `<span>${lama ? '⚠︎ ' : ''}Data per ${new Date(D.dibuat).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${D.dev ? ' · ' + esc(D.dev) : ''}</span><span style="flex:1"></span><a href="#/atur" style="font-weight:700;color:var(--ink2)">Pengaturan</a>`;
   } else upd.innerHTML = '<span>Belum ada data</span><span style="flex:1"></span><a href="#/atur" style="font-weight:700;color:var(--ink2)">Pengaturan</a>';
+  if (!((page === 'event' || page === 'invoice' || page === 'kas') && seg[1] && (seg[1] === 'baru' || seg[2] === 'ubah' || seg[2] === 'closing' || page === 'kas'))) FS = null;
   let html;
   try {
     if (page === 'atur') html = V.atur();
     else if (!D) html = vSelamat();
+    else if (page === 'masuk') html = V.masuk(q);
+    else if (page === 'antrean') html = V.antrean();
+    else if (page === 'event' && seg[1] && (seg[1] === 'baru' || seg[2] === 'ubah')) html = V.eventForm(seg[1]);
+    else if (page === 'event' && seg[1] && seg[2] === 'closing') html = V.clForm(seg[1]);
     else if (page === 'event' && seg[1]) html = V.eventDetail(seg[1]);
+    else if (page === 'invoice' && seg[1] && (seg[1] === 'baru' || seg[2] === 'ubah')) html = V.invForm(seg[1], q);
     else if (page === 'invoice' && seg[1]) html = V.invoiceDetail(seg[1]);
-    else if (page === 'input') html = V.input(q, seg);
+    else if (page === 'kas' && seg[1]) html = V.kasForm(seg[1]);
     else html = (V[page] || V.beranda)(q);
   } catch (e) { console.error(e); html = `<div class="box bad">Halaman ini gagal ditampilkan (${esc(e.message)}). Coba perbarui data.</div>`; }
   view.innerHTML = html;
@@ -388,23 +397,34 @@ document.addEventListener('input', e => {
   $('#hasil').innerHTML = $('#hasil', tmp).innerHTML;
 });
 
-// ---------- V15: Input dari iPhone (antrean usulan → file di OneDrive › Masukan iPhone → diterapkan laptop) ----------
-// iPhone tidak menulis ke data asli. Usulan disimpan di antrean, lalu "Kirim ke laptop" membuat satu file kecil yang disimpan
-// ke folder OneDrive "Masukan iPhone" lewat aplikasi Files. Laptop yang dibuka menerapkannya (cek peran & revisi di laptop).
+// ---------- V16: Tambah / ubah / hapus di dalam menunya (Event, Invoice, Kas, closing di detail event) ----------
+// iPhone tetap tidak menulis langsung ke data: setiap simpan/hapus masuk antrean, lalu "Kirim ke laptop" membuat file kecil
+// ke OneDrive › Masukan iPhone. Laptop dengan peran yang sama (atau Admin) menerapkannya dengan aturan simpan yang sama seperti desktop.
 const K_Q = 'mz_iph_q', K_QF = 'mz_iph_qfile';
 const PZ = { admin: ['cf', 'op'], commerce: ['cf'], operation: ['op'] };
 const PERAN_L = { admin: 'Admin', commerce: 'Commerce & Finance', operation: 'Operation' };
+const ZK = { events: 'cf', invoices: 'cf', kas: 'cf', closing: 'op' };
 const SS = { get() { try { return JSON.parse(sessionStorage.getItem('mz_iph_ses') || 'null'); } catch (e) { return null; } }, set(v) { try { v ? sessionStorage.setItem('mz_iph_ses', JSON.stringify(v)) : sessionStorage.removeItem('mz_iph_ses'); } catch (e) {} } };
 let SES = SS.get();
 const antre = () => LS.get(K_Q, []);
-const setAntre = q => { LS.set(K_Q, q); badgeIn(); };
+const setAntre = q => { LS.set(K_Q, q); qbar(); };
 const bolehZ = z => !!(SES && (PZ[SES.peran] || []).includes(z));
-const rpIn = el => { const n = String(el.value).replace(/\D/g, ''); el.value = n ? Number(n).toLocaleString('id-ID') : ''; };
-const nIn = s => Number(String(s || '').replace(/\D/g, '')) || 0;
+const RAW = () => (D && D.raw) || null;
+const num = v => Number(String(v ?? '').replace(/[^\d]/g, '')) || 0;
+const numS = v => { const s = String(v ?? '').trim(), n = num(s); return /^[-−]/.test(s) ? -n : n; };
 const idBaru = () => 'I' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
 const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 const enc = s => new TextEncoder().encode(String(s));
-function badgeIn() { const b = $('#btnIn'); if (!b) return; const n = antre().length; b.dataset.n = n || ''; b.classList.toggle('has', !!n); }
+const clone = o => JSON.parse(JSON.stringify(o));
+const fRp = v => { const n = num(v); return n ? n.toLocaleString('id-ID') : ''; };
+const fRpS = v => { const n = numS(v); return n ? (n < 0 ? '-' : '') + Math.abs(n).toLocaleString('id-ID') : ''; };
+const minHari = (s, n) => s ? plusHari(s, -n) : '';
+function qbar() {
+  const el = $('#qbar'); if (!el) return; const n = antre().length;
+  el.hidden = !n || /^#\/antrean/.test(location.hash);
+  el.innerHTML = n ? `<span><b>${n} ubahan</b> belum dikirim ke laptop</span><a href="#/antrean">Kirim</a>` : '';
+  document.body.classList.toggle('adaq', !el.hidden);
+}
 async function masukIn(id, sandi) {
   const a = ((D && D.akun) || []).find(x => x.id === id); if (!a) return { ok: false, msg: 'Akun tidak ditemukan.' };
   if (!window.scrypt) return { ok: false, msg: 'Pustaka login belum termuat. Muat ulang aplikasi.' };
@@ -412,125 +432,294 @@ async function masukIn(id, sandi) {
   if (hex(dk) !== a.hash) return { ok: false, msg: 'Kata sandi salah.' };
   SES = { id: a.id, nama: a.nama, peran: a.peran, hash: a.hash }; SS.set(SES); return { ok: true };
 }
-const kosongOpt = t => `<option value="">${t}</option>`;
+// Tombol aksi: tampil bila data V16 ada dan (belum masuk → minta masuk) atau peran boleh
+const bisa = z => !!RAW() && (!SES || bolehZ(z));
+const pendOf = (col, key) => antre().find(it => it.d && it.d.col === col && it.d.key === key);
+const pendChip = (col, key) => { const p = pendOf(col, key); return p ? `<div class="box warn" style="margin:0 0 12px">${p.jenis === 'hapus' ? 'Penghapusan' : 'Ubahan'} ini ada di antrean dan belum diterapkan laptop. Tampilan berubah setelah laptop menerapkannya dan data iPhone diambil ulang.</div>` : ''; };
+const btnA = (href, t, cls = '') => `<a class="btn ${cls}" href="${href}">${t}</a>`;
+
+// ---------- Masuk ----------
+V.masuk = q => {
+  if (!D.akun || !D.akun.length) return `<div class="box warn">Data dari laptop belum memuat akun. Buka aplikasi laptop sebagai Admin, tunggu OneDrive sinkron, lalu ambil data lagi.</div>`;
+  const k = q.get('k') || '#/';
+  return `<a class="back" href="${esc(k.replace(/\/(ubah|closing|baru).*$/, '') || '#/')}">← Kembali</a><div class="card"><h2>Masuk untuk mengubah data</h2><label class="f">Nama</label><select class="sel" id="lg-u">${D.akun.map(a => `<option value="${esc(a.id)}"${SES && SES.id === a.id ? ' selected' : ''}>${esc(a.nama)} – ${esc(PERAN_L[a.peran] || a.peran)}</option>`).join('')}</select><label class="f">Kata sandi</label><input class="sel" type="password" id="lg-p" autocomplete="current-password"><div class="box bad" id="lg-e" hidden style="margin-top:10px"></div><button class="btn pri" data-act="iphlogin" data-k="${esc(k)}">Masuk</button><p class="hint">Kata sandi sama dengan di aplikasi laptop. Setiap tambah, ubah, dan hapus masuk antrean dulu, lalu dikirim ke laptop.</p></div>`;
+};
+function perluMasuk(z) { // dipanggil halaman form; kembalikan HTML pengganti bila belum boleh
+  if (!RAW()) return `<div class="box warn">Data iPhone ini dibuat aplikasi laptop versi lama. Pasang V16 di laptop Admin, tunggu OneDrive sinkron, lalu ambil data lagi.</div>`;
+  if (!SES) return V.masuk(new URLSearchParams('k=' + encodeURIComponent(location.hash)));
+  if (!bolehZ(z)) return `<div class="box warn">Peran ${esc(PERAN_L[SES.peran])} hanya bisa melihat data ini. <button class="lnk" data-act="iphkeluar">Masuk dengan akun lain</button></div>`;
+  return '';
+}
+
+// ---------- Mesin form ----------
+let FS = null; // { h, col, key, rec, base, baru, ui:{} }
+const getP = (o, p) => p.split('.').reduce((a, k) => a == null ? a : a[k], o);
+function setP(o, p, v) { const ks = p.split('.'); let a = o; ks.slice(0, -1).forEach((k, i) => { if (a[k] == null) a[k] = /^\d+$/.test(ks[i + 1]) ? [] : {}; a = a[k]; }); a[ks[ks.length - 1]] = v; }
+const fi = (b, t, at = '') => `<input class="sel" data-b="${b}" value="${esc(t === 'rp' ? fRp(getP(FS.rec, b)) : t === 'rps' ? fRpS(getP(FS.rec, b)) : getP(FS.rec, b) ?? '')}"${t ? ` data-t="${t}"` : ''}${t === 'rp' || t === 'int' ? ' inputmode="numeric"' : t === 'rps' ? ' inputmode="text"' : ''} ${at}>`;
+const fd = (b, at = '') => `<input class="sel" type="date" data-b="${b}" value="${esc(getP(FS.rec, b) || '')}" ${at}>`;
+const fs = (b, opts, at = '') => `<select class="sel" data-b="${b}" ${at}>${opts.map(([v, l]) => `<option value="${esc(v)}"${String(getP(FS.rec, b) ?? '') === String(v) ? ' selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+const fc = (b, l, at = '') => `<label class="chk"><input type="checkbox" data-b="${b}" data-t="bool"${getP(FS.rec, b) ? ' checked' : ''} ${at}> ${l}</label>`;
+const L = (t, h) => `<label class="f">${t}</label>${h}`;
+const seg = (b, opts, at = '') => `<div class="seg">${opts.map(([v, l]) => `<label><input type="radio" name="${b}" data-b="${b}" data-re="1" value="${v}"${getP(FS.rec, b) === v ? ' checked' : ''} ${at}><span>${l}</span></label>`).join('')}</div>`;
+function formMulai(col, key, rec, base) {
+  const h = location.hash;
+  if (FS && FS.h === h) return;
+  const p = key ? pendOf(col, key) : null;
+  FS = { h, col, key, rec: p && p.jenis === 'simpan' ? clone(p.d.rec) : clone(rec), base: p && p.jenis === 'simpan' ? p.d.base : base, baru: !key, ui: {} };
+}
+function antreSimpan(label, kembali) {
+  const q = antre(), key = FS.key || ('baru-' + idBaru());
+  const i = q.findIndex(it => it.d && it.d.col === FS.col && it.d.key === key);
+  const it = { id: idBaru(), jenis: 'simpan', d: { col: FS.col, key, rec: clone(FS.rec), base: FS.base, label }, ts: Date.now(), peran: SES.peran, oleh: SES.id };
+  if (i >= 0) q[i] = it; else q.push(it);
+  setAntre(q); FS = null; toast('Masuk antrean. Kirim ke laptop dari bar di bawah.'); go(kembali);
+}
+function antreHapus(col, key, base, label, kembali) {
+  const q = antre().filter(it => !(it.d && it.d.col === col && it.d.key === key));
+  if (!String(key).startsWith('baru-')) q.push({ id: idBaru(), jenis: 'hapus', d: { col, key, base, label }, ts: Date.now(), peran: SES.peran, oleh: SES.id });
+  setAntre(q); FS = null; toast(String(key).startsWith('baru-') ? 'Data baru dibuang dari antrean.' : 'Penghapusan masuk antrean.'); go(kembali);
+}
+const yakin = b => { if (b.dataset.sure === '1') return true; b.dataset.sure = '1'; const t = b.textContent; b.textContent = 'Tekan sekali lagi untuk yakin'; setTimeout(() => { b.dataset.sure = ''; b.textContent = t; }, 4000); return false; };
+
+// ---------- Event ----------
+const rEv = id => RAW() && RAW().events.find(e => e.id === id);
+const klienOpts = () => [['', '— pilih dari daftar Klien/EO —'], ...RAW().klien.slice().sort((a, b) => a.nama.localeCompare(b.nama)).map(k => [k.id, k.nama])];
+const menuAktif = () => RAW().menu.filter(m => m.aktif);
+const menuNm = id => (RAW().menu.find(m => m.id === id) || { nama: id }).nama;
+function komposisiPaket(pid) { const p = RAW().paket.find(x => x.id === pid); return p ? clone(p.komposisi || []) : []; }
+V.eventForm = id => {
+  const s = perluMasuk('cf'); if (s) return s;
+  const ex = id !== 'baru' ? rEv(id) : null; if (id !== 'baru' && !ex) return kosong('Event tidak ditemukan.');
+  formMulai('events', ex ? ex.id : '', ex || { jenis: 'paket', nama: '', tanggal: '', tanggalSelesai: '', lokasi: '', status: 'rencana', klienId: '', eo: '', pic: '', telp: '', paketId: '', harga: '', items: [], sumberDeal: '', tglDeal: today(), promoOff: false, komposisi: [], estBiaya: clone(RAW().tplBiaya || []), sewaBooth: '', bagiHasil: '', menuIds: [], targetCup: {}, catatan: '' }, ex ? ex._rev || 0 : 0);
+  const F = FS.rec, pk = F.jenis !== 'percup';
+  F.items = F.items || []; F.estBiaya = F.estBiaya || []; F.menuIds = F.menuIds || []; F.targetCup = F.targetCup || {};
+  if (pk && (!F.komposisi || !F.komposisi.length)) F.komposisi = komposisiPaket(F.paketId);
+  const tutup = ex && ex._st === 'ditutup', kbaru = !F.klienId && F.eo && !RAW().klien.some(k => k.nama.trim().toLowerCase() === F.eo.trim().toLowerCase());
+  const pakets = RAW().paket.filter(p => p.aktif || p.id === F.paketId);
+  const mOpts = [['', '— pilih menu —'], ...RAW().menu.filter(m => m.aktif || F.komposisi.some(k => k.menuId === m.id)).map(m => [m.id, m.nama])];
+  const msPc = F.menuIds.length ? F.menuIds : menuAktif().map(m => m.id);
+  return `<a class="back" href="${ex ? '#/event/' + encodeURIComponent(ex.id) : '#/event'}">← Batal</a>${ex ? pendChip('events', ex.id) : ''}
+  <div class="card"><h2>${ex ? 'Ubah event' : 'Event baru'}</h2>
+    ${ex ? `<p class="hint" style="margin:0">${esc(ex.id)} · ${F.jenis === 'percup' ? 'Per cup' : 'Paket'} (jenis tidak bisa diubah)</p>` : L('Jenis event', seg('jenis', [['paket', 'Paket'], ['percup', 'Per Cup']]))}
+    ${L('Nama acara', fi('nama', '', 'placeholder="mis. Pernikahan Rina &amp; Dimas"'))}
+    <div class="row2"><div>${L('Tanggal event', fd('tanggal'))}</div><div>${L('Tanggal selesai', fd('tanggalSelesai'))}</div></div>
+    ${L('Lokasi', fi('lokasi'))}
+    ${L('Status', fs('status', [['rencana', 'Rencana'], ['konfirmasi', 'Terkonfirmasi'], ['batal', 'Dibatalkan']], tutup ? 'disabled' : ''))}
+    <p class="hint">${tutup ? 'Event sudah ditutup lewat closing.' : 'Mulai hari event, status otomatis “Menunggu closing”; “Ditutup” dihitung dari closing.'}</p></div>
+  <div class="card"><h2>${pk ? 'Klien / EO' : 'Penyelenggara (opsional)'}</h2>
+    ${L('Pilih dari daftar Klien/EO', fs('klienId', klienOpts(), 'data-re="klien"'))}
+    ${L(pk ? 'Nama EO / klien' : 'Nama penyelenggara', fi('eo', '', 'data-re="eo"'))}
+    ${pk ? `<div class="row2"><div>${L('Nama PIC', fi('pic'))}</div><div>${L('No. WA / telepon', fi('telp', '', 'inputmode="tel"'))}</div></div>` : ''}
+    ${kbaru ? fc('klienBaru', 'Simpan “' + esc(F.eo) + '” ke daftar Klien/EO') : ''}</div>
+  ${pk ? `<div class="card"><h2>Paket &amp; harga</h2>
+    ${L('Paket booth', fs('paketId', [['', '— pilih paket —'], ...pakets.map(p => [p.id, p.nama + (p.harga ? ' · ' + rp(p.harga) : '')])], 'data-re="paket"'))}
+    ${L('Harga kesepakatan (Rp)', fi('harga', 'rp'))}
+    <p class="hint">Isi harga paket saja. Biaya yang ditagihkan terpisah (mis. Fee Transport) diisi di Tambahan.</p>
+    <h3>Tambahan di luar paket</h3>${F.items.map((x, i) => `<div class="ln">${L('Keterangan', fi('items.' + i + '.d', '', 'placeholder="mis. Fee Transport"'))}<div class="row2"><div>${L('Qty', fi('items.' + i + '.q', 'int'))}</div><div>${L('Harga (Rp)', fi('items.' + i + '.h', 'rps'))}</div></div><button class="lnk neg" data-act="frm-rm" data-p="items" data-i="${i}">Hapus baris</button></div>`).join('')}
+    <button class="btn sm" data-act="frm-add" data-p="items">+ Tambahan</button>
+    <div class="row2"><div>${L('Sumber deal', fi('sumberDeal', '', 'list="dl-sumber" placeholder="mis. Instagram"'))}</div><div>${L('Tanggal deal', fd('tglDeal'))}</div></div><datalist id="dl-sumber">${(RAW().sumber || []).map(x => `<option value="${esc(x)}">`).join('')}</datalist>
+    ${fc('promoOff', 'Tanpa promo')}<p class="hint">Promo yang cocok (paket, sumber deal, tanggal deal) dipilih otomatis oleh laptop saat menerapkan.</p></div>
+  <div class="card"><h2>Komposisi menu acara ini</h2>${F.paketId ? `${F.komposisi.map((k, i) => `<div class="ln"><div class="row2"><div>${L('Menu', fs('komposisi.' + i + '.menuId', mOpts))}</div><div>${L('Jumlah pax', fi('komposisi.' + i + '.cup', 'int'))}</div></div><button class="lnk neg" data-act="frm-rm" data-p="komposisi" data-i="${i}">Hapus baris</button></div>`).join('')}
+    <button class="btn sm" data-act="frm-add" data-p="komposisi">+ Menu</button><button class="btn sm" data-act="ev-kompreset">Kembalikan ke komposisi paket</button>` : '<p class="hint" style="margin:0">Pilih paket dulu. Komposisi awalnya ikut paket.</p>'}</div>`
+  : `<div class="card"><h2>Booth jualan per cup</h2><div class="row2"><div>${L('Sewa booth (Rp)', fi('sewaBooth', 'rp'))}</div><div>${L('Bagi hasil panitia (%)', fi('bagiHasil', '', 'inputmode="decimal" placeholder="0"'))}</div></div>
+    <h3>Menu yang dijual</h3>${menuAktif().map(m => `<label class="chk"><input type="checkbox" data-menu="${esc(m.id)}"${F.menuIds.includes(m.id) ? ' checked' : ''}> ${esc(m.nama)} <span class="mini">${m.harga ? rp(m.harga) : 'harga belum diatur'}</span></label>`).join('') || '<p class="hint">Belum ada menu aktif.</p>'}
+    <p class="hint">Bila tidak dicentang satu pun, semua menu aktif dipakai.</p>
+    <h3>Perkiraan cup terjual per menu</h3>${msPc.map(i => L(esc(menuNm(i)), fi('targetCup.' + i, 'int', 'placeholder="0"'))).join('')}</div>`}
+  <div class="card"><h2>Perkiraan biaya event</h2>${F.estBiaya.map((b, i) => `<div class="ln"><div class="row2"><div>${L('Keterangan', fi('estBiaya.' + i + '.ket'))}</div><div>${L('Perkiraan (Rp)', fi('estBiaya.' + i + '.n', 'rp'))}</div></div><button class="lnk neg" data-act="frm-rm" data-p="estBiaya" data-i="${i}">Hapus baris</button></div>`).join('') || '<p class="hint" style="margin:0">Belum ada perkiraan biaya.</p>'}
+    <button class="btn sm" data-act="frm-add" data-p="estBiaya">+ Biaya</button><button class="btn sm" data-act="ev-tpl">Ambil biaya tetap dari template</button></div>
+  <div class="card"><h2>Catatan</h2><textarea class="sel" data-b="catatan" rows="3">${esc(F.catatan || '')}</textarea></div>
+  <button class="btn pri" data-act="ev-simpan">Simpan event</button>${ex ? `<button class="btn danger" data-act="ev-hapus">Hapus event</button>` : ''}
+  <p class="hint">Masuk antrean, lalu diterapkan laptop dengan aturan yang sama seperti di laptop. Kebutuhan bahan & perkiraan laba ikut terhitung setelah data diambil ulang.</p>`;
+};
+// ---------- Invoice ----------
+const rInv = no => RAW() && RAW().invoices.find(x => x.no === no);
+V.invForm = (no, q) => {
+  const s = perluMasuk('cf'); if (s) return s;
+  const ex = no !== 'baru' ? rInv(no) : null; if (no !== 'baru' && !ex) return kosong('Invoice tidak ditemukan.');
+  if (ex && !Array.isArray(ex.pays)) return '<div class="box warn">Invoice ini berformat lama. Ubah di laptop.</div>';
+  const awal = () => { const b = { jns: 'WD', eo: '', pic: '', telp: '', acara: '', tglEv: '', lokasi: '', eventId: '', items: [{ d: '', q: '', h: '' }], pays: [], metode: 'QRIS', dompet: '', jatuh: '', catatan: '' }; const ev = q.get('ev'), p = ev && RAW().evPrefill[ev]; if (p) iPrefill(b, p); return b; };
+  formMulai('invoices', ex ? ex.no : '', ex || awal(), ex ? ex._rev || 0 : 0);
+  const F = FS.rec; F.items = F.items || []; F.pays = F.pays || [];
+  if (q.get('bayar') && !FS.ui.bayar) { FS.ui.bayar = 1; F.pays.push({ k: F.pays.length ? 'Pelunasan' : 'DP Pertama', t: today(), n: '' }); }
+  const tot = F.items.reduce((a, x) => a + (num(x.q) || 1) * numS(x.h), 0), paid = F.pays.reduce((a, p) => a + num(p.n), 0);
+  const evs = RAW().events.filter(e => e.jenis !== 'percup' && e.status !== 'batal' && (e.id === F.eventId || !(RAW().invoices.some(x => x.eventId === e.id) || e.invoiceNo)));
+  return `<a class="back" href="${ex ? '#/invoice/' + encodeURIComponent(ex.no) : '#/invoice'}">← Batal</a>${ex ? pendChip('invoices', ex.no) : ''}
+  <div class="card"><h2>${ex ? 'Ubah invoice ' + esc(ex.no) : 'Invoice baru'}</h2>
+    ${ex ? `<p class="hint" style="margin:0">Nomor dan tanggal terbit terkunci (ubah di laptop bila perlu).</p>` : `${L('Jenis invoice', fs('jns', [['WD', 'Wedding / paket (MZ-WD)'], ['EV', 'Event lain / per cup (MZ-EV)']]))}<p class="hint">Nomor dibuat otomatis oleh laptop saat menerapkan (urutan berikutnya, mis. ${esc(RAW().invNext || 'MZ-WD-…')}).</p>
+    ${evs.length ? L('Ambil dari event', `<select class="sel" data-act2="inv-ev"><option value="">— pilih event paket —</option>${evs.map(e => `<option value="${esc(e.id)}"${F.eventId === e.id ? ' selected' : ''}>${esc((e.tanggal ? fDate(e.tanggal, 1) + ' · ' : '') + e.nama)}</option>`).join('')}</select>`) + '<p class="hint">Data EO, acara, dan ringkasan tagihan terisi dari event.</p>' : ''}`}
+  </div>
+  <div class="card"><h2>Pihak EO (yang membayar)</h2>${L('Nama EO / perusahaan', fi('eo'))}<div class="row2"><div>${L('Nama PIC', fi('pic'))}</div><div>${L('No. WA / telepon', fi('telp', '', 'inputmode="tel"'))}</div></div></div>
+  <div class="card"><h2>Detail pesanan</h2>${L('Nama acara', fi('acara'))}<div class="row2"><div>${L('Tanggal event', fd('tglEv', 'data-re="tglev"'))}</div><div>${L('Lokasi', fi('lokasi'))}</div></div></div>
+  <div class="card"><h2>Ringkasan tagihan</h2>${F.items.map((x, i) => `<div class="ln">${L('Paket / item', fi('items.' + i + '.d'))}<div class="row2"><div>${L('Qty', fi('items.' + i + '.q', 'int'))}</div><div>${L('Harga (Rp)', fi('items.' + i + '.h', 'rps'))}</div></div><button class="lnk neg" data-act="frm-rm" data-p="items" data-i="${i}">Hapus baris</button></div>`).join('')}
+    <button class="btn sm" data-act="frm-add" data-p="items">+ Tambah paket / item</button><p class="hint">Qty kosong dihitung 1. Potongan: harga dengan tanda minus (mis. -500.000). Bonus pax gratis: harga 0.</p>${kv('Total tagihan', rp(tot), 'tot')}</div>
+  <div class="card"><h2>Riwayat pembayaran</h2>${F.pays.map((p, i) => { const lk = p.s && !(FS.ui.unl || {})[i], ro = lk ? 'readonly' : ''; return `<div class="ln">${L('Keterangan' + (p.s ? ' · tersimpan' : ''), fi('pays.' + i + '.k', '', ro + ' placeholder="mis. DP Pertama"'))}<div class="row2"><div>${L('Tanggal', fd('pays.' + i + '.t', ro))}</div><div>${L('Nominal (Rp)', fi('pays.' + i + '.n', 'rp', ro))}</div></div>${lk ? `<button class="lnk" data-act="inv-unl" data-i="${i}">Ubah pembayaran ini</button>` : `<button class="lnk neg" data-act="frm-rm" data-p="pays" data-i="${i}">Hapus pembayaran</button>`}</div>`; }).join('') || '<p class="hint" style="margin:0">Belum ada pembayaran.</p>'}
+    <button class="btn sm" data-act="inv-addpay">+ Tambah pembayaran</button>${kv('Sudah dibayar', rp(paid))}${kv('Sisa tagihan', rp(Math.max(tot - paid, 0)), 'tot')}
+    <div class="row2"><div>${L('Metode bayar', fi('metode'))}</div><div>${L('Dompet tujuan', fs('dompet', [['', 'Otomatis (ikut metode)'], ['bca', 'Rekening BCA'], ['gopay', 'Saldo GoPay Merchant'], ['tunai', 'Kas tunai']]))}</div></div>
+    ${L('Batas pelunasan', fd('jatuh', 'data-re="jatuh"'))}<p class="hint">Otomatis H-14 dari tanggal event; boleh diubah atau dikosongkan.</p>
+    ${L('Catatan tambahan', `<textarea class="sel" data-b="catatan" rows="2">${esc(F.catatan || '')}</textarea>`)}
+    ${ex ? fc('batal', 'Acara dibatalkan (invoice tetap tersimpan, sisa tidak ditagihkan)') : ''}</div>
+  <button class="btn pri" data-act="inv-simpan">Simpan invoice</button>${ex ? `<button class="btn danger" data-act="inv-hapus">Hapus invoice</button>` : ''}
+  <p class="hint">PDF invoice tetap dibuat di laptop. Pembayaran otomatis tercatat di Kas lewat dompet tujuan.</p>`;
+};
+function iPrefill(R, p) { ['eo', 'pic', 'telp', 'lokasi'].forEach(k => { R[k] = p[k] ? String(p[k]) : ''; }); R.acara = p.acara || ''; R.tglEv = p.tglEv || ''; R.eventId = p.eventId || ''; R.jns = p.jenis === 'percup' ? 'EV' : 'WD'; R.items = (p.items && p.items.length ? p.items : [{ d: '', q: '', h: '' }]).map(x => ({ d: String(x.d || ''), q: String(x.q || ''), h: String(x.h || '') })); if (R.tglEv && !R.jatuhKosong) R.jatuh = minHari(R.tglEv, 14); }
+// ---------- Kas ----------
+V.kasForm = id => {
+  const s = perluMasuk('cf'); if (s) return s;
+  const ex = id !== 'baru' ? RAW().kas.find(k => k.id === id) : null; if (id !== 'baru' && !ex) return kosong('Catatan kas ini dibuat otomatis (invoice/closing/peralatan) atau sudah tidak ada. Ubah dari sumbernya.');
+  formMulai('kas', ex ? ex.id : '', ex || { tgl: today(), jenis: 'keluar', dompet: 'tunai', ke: 'bca', kategori: 'bahan', n: '', ket: '' }, ex ? ex._rev || 0 : 0);
+  const F = FS.rec, ds = D.dompet.map(d => [d.id, d.nama]);
+  const kat = F.jenis === 'masuk' ? (D.katMasuk || { modal: 'Setoran modal', lain: 'Pemasukan lain' }) : (D.katKeluar || {});
+  if (F.jenis !== 'pindah' && !kat[F.kategori]) F.kategori = Object.keys(kat)[0] || '';
+  return `<a class="back" href="#/kas">← Batal</a>${ex ? pendChip('kas', ex.id) : ''}<div class="card"><h2>${ex ? 'Ubah catatan kas' : 'Catatan kas baru'}</h2>
+    ${seg('jenis', [['masuk', 'Uang masuk'], ['keluar', 'Uang keluar'], ['pindah', 'Pindah dompet']])}
+    <div class="row2"><div>${L('Tanggal', fd('tgl'))}</div><div>${L('Nominal (Rp)', fi('n', 'rp'))}</div></div>
+    ${L(F.jenis === 'pindah' ? 'Dari dompet' : 'Dompet', fs('dompet', ds))}
+    ${F.jenis === 'pindah' ? L('Ke dompet', fs('ke', ds)) : L('Kategori', fs('kategori', Object.entries(kat)))}
+    ${L('Keterangan', fi('ket', '', 'placeholder="mis. belanja susu &amp; cup di toko X"'))}
+    <p class="hint">${F.jenis === 'pindah' ? 'Pindah dompet bukan biaya (mis. pencairan GoPay ke BCA).' : F.jenis === 'keluar' ? 'Belanja & biaya untuk event dicatat di closing; beli aset di Peralatan (laptop) – keduanya otomatis masuk Kas.' : ''}</p></div>
+  <button class="btn pri" data-act="kas-simpan">Simpan</button>${ex ? `<button class="btn danger" data-act="kas-hapus">Hapus</button>` : ''}`;
+};
+// ---------- Draf closing (Operation) ----------
+V.clForm = id => {
+  const s = perluMasuk('op'); if (s) return s;
+  const e = D.events.find(x => x.id === id), r = rEv(id); if (!e || !r) return kosong('Event tidak ditemukan.');
+  if (RAW().clFinal.includes(id)) return '<div class="box warn">Closing event ini sudah ditutup. Ubah di laptop.</div>';
+  const ex = RAW().closing.find(c => c.id === id), nb = RAW().clBaru[id];
+  if (!ex && !nb) return '<div class="box warn">Event ini belum menunggu closing (closing dibuka mulai hari event).</div>';
+  formMulai('closing', id, ex || nb, ex ? ex._rev || 0 : 0);
+  const F = FS.rec, pc = e.jenis === 'percup'; F.biaya = F.biaya || [];
+  const mp = pc ? ((F.tunai = F.tunai || { cara: 'manual', manual: {} }).manual = F.tunai.manual || {}, 'tunai.manual') : (F.pakai = F.pakai || {}, 'pakai');
+  const ids = [...new Set([...(e.mn || []).map(m => m.id), ...Object.keys(getP(F, mp) || {})])];
+  return `<a class="back" href="#/event/${encodeURIComponent(id)}">← Batal</a>${pendChip('closing', id)}<div class="card"><h2>${ex ? 'Ubah draf closing' : 'Isi closing'}</h2><p class="hint" style="margin:0">${esc(e.nama)} · ${fDate(e.tgl)}</p></div>
+  <div class="card"><h2>Biaya event</h2>${F.biaya.map((b, i) => `<div class="ln">${L('Keterangan' + (b.alat ? ' · peralatan' : ''), fi('biaya.' + i + '.ket'))}<div class="row2"><div>${L('Aktual (Rp)', fi('biaya.' + i + '.n', 'rp'))}</div><div>${L('Dibayar dari', fs('biaya.' + i + '.dompet', [['tunai', 'Kas tunai'], ['bca', 'Rekening BCA'], ['gopay', 'GoPay']]))}</div></div>${b.est ? `<p class="hint" style="margin:2px 0 0">Perkiraan di event: ${rp(num(b.est))}</p>` : ''}<button class="lnk neg" data-act="frm-rm" data-p="biaya" data-i="${i}">Hapus baris</button></div>`).join('') || '<p class="hint" style="margin:0">Belum ada biaya.</p>'}
+    <button class="btn sm" data-act="cl-addb">+ Biaya</button></div>
+  <div class="card"><h2>${pc ? 'Cup terjual tunai per menu' : 'Pax tersaji per menu'}</h2>${ids.map(i => L(esc(menuNm(i)), fi(mp + '.' + i, 'int', 'placeholder="0"'))).join('') || '<p class="hint">Menu event belum dipilih.</p>'}
+    <p class="hint">${pc ? 'Penjualan QRIS diimpor dari laporan GoPay di laptop.' : 'Termasuk pax bonus promo.'}</p></div>
+  <div class="card"><h2>Catatan</h2><textarea class="sel" data-b="catatan" rows="3">${esc(F.catatan || '')}</textarea></div>
+  <button class="btn pri" data-act="cl-simpan">Simpan draf closing</button>${ex ? `<button class="btn danger" data-act="cl-hapus">Hapus draf closing</button>` : ''}
+  <p class="hint">Impor GoPay, modal aktual, dan “Simpan &amp; tutup event” tetap di laptop.</p>`;
+};
+// ---------- Antrean & kirim ----------
 const teksUsul = it => {
-  const d = it.d || {}, ev = D && D.events.find(e => e.id === d.eventId);
+  const d = it.d || {};
+  if (it.jenis === 'simpan' || it.jenis === 'hapus') return esc(d.label || it.jenis);
+  const ev = D && D.events.find(e => e.id === d.eventId);
   switch (it.jenis) {
-    case 'bayar': return `Pembayaran ${d.no}: ${d.k} ${rp(d.n)} · ${fDate(d.t, 1)}`;
-    case 'kas': return `Kas ${d.jenis}: ${rp(d.n)} · ${esc(d.ket || d.kategori || '')} · ${fDate(d.tgl, 1)}`;
-    case 'klien': return `Klien baru: ${d.nama}`;
-    case 'event': return `Event baru: ${d.nama} · ${fDate(d.tanggal, 1)}`;
-    case 'closing': return `Closing ${ev ? ev.nama : d.eventId}: ${(d.biaya || []).length} biaya, ${Object.keys(d.jml || {}).length} menu`;
-    default: return it.jenis;
+    case 'bayar': return `Pembayaran ${esc(d.no)}: ${esc(d.k)} ${rp(d.n)}`;
+    case 'kas': return `Kas ${esc(d.jenis)}: ${rp(d.n)} · ${esc(d.ket || '')}`;
+    case 'klien': return `Klien baru: ${esc(d.nama)}`;
+    case 'event': return `Event baru: ${esc(d.nama)}`;
+    case 'closing': return `Closing ${esc(ev ? ev.nama : d.eventId)}`;
+    default: return esc(it.jenis);
   }
 };
-const MENU_IN = [['bayar', 'Catat pembayaran invoice', 'cf', 'DP atau pelunasan dari klien'], ['kas', 'Catat uang masuk / keluar', 'cf', 'Catatan Kas manual'], ['klien', 'Klien / EO baru', 'cf', 'Nama, PIC, telepon'], ['event', 'Event baru', 'cf', 'Rencana event; paket & harga dilengkapi di laptop'], ['closing', 'Closing: biaya & penjualan', 'op', 'Masuk ke draf closing; ditutup di laptop']];
-V.input = (q, seg) => {
-  const sub = seg && seg[1];
-  if (!D) return kosong('Ambil data dulu dari file data laptop (Pengaturan atau tombol ↻).');
-  if (!D.akun || !D.akun.length) return `<div class="box warn">Data dari laptop belum memuat akun untuk login iPhone. Buka aplikasi laptop V15 sebagai Admin, tunggu OneDrive sinkron, lalu ambil data lagi.</div>`;
-  if (!SES) return `<div class="card"><h2>Masuk untuk input</h2><label class="f">Nama</label><select class="sel" id="lg-u">${D.akun.map(a => `<option value="${esc(a.id)}">${esc(a.nama)} – ${esc(PERAN_L[a.peran] || a.peran)}</option>`).join('')}</select><label class="f">Kata sandi</label><input class="sel" type="password" id="lg-p" autocomplete="current-password"><div class="box bad" id="lg-e" hidden style="margin-top:10px"></div><button class="btn pri" data-act="iphlogin" style="margin-top:12px">Masuk</button><p class="hint">Kata sandi sama dengan di aplikasi laptop (dibuat Admin). Input dari iPhone masuk ke antrean, bukan langsung ke data.</p></div>`;
-  const nq = antre().length;
-  const head = `<div class="mini" style="margin:2px 0 10px">Masuk sebagai <b>${esc(SES.nama)}</b> (${esc(PERAN_L[SES.peran])}) · <a href="#/input/antrean" style="font-weight:700">Antrean ${nq}</a> · <button class="lnk" data-act="iphkeluar">Keluar</button></div>`;
-  if (!sub) return head + `<div class="card"><h2>Input dari iPhone</h2>${MENU_IN.filter(m => bolehZ(m[2])).map(m => `<a class="li" href="#/input/${m[0]}"><div class="m"><div class="t">${m[1]}</div><div class="d">${m[3]}</div></div><div class="r">›</div></a>`).join('') || kosong('Peran ini tidak punya form input.')}</div>${nq ? `<a class="btn pri" href="#/input/antrean">Kirim ${nq} usulan ke laptop</a>` : ''}`;
-  if (sub === 'antrean') return head + vAntrean();
-  const m = MENU_IN.find(x => x[0] === sub); if (!m || !bolehZ(m[2])) return head + '<div class="box warn">Form ini tidak tersedia untuk peran Anda.</div>';
-  return head + `<a class="back" href="#/input">← Kembali</a>` + FORM_IN[sub]();
+const akunNm = id => ((D && D.akun) || []).find(a => a.id === id)?.nama || id || '';
+V.antrean = () => {
+  const q = antre(), qf = LS.get(K_QF, null), punya = SES ? q.filter(it => !it.oleh || it.oleh === SES.id) : [];
+  return `<div class="card"><h2>Antrean ubahan (${q.length})</h2>${q.length ? q.map((it, i) => `<div class="li"><div class="m"><div class="t">${teksUsul(it)}</div><div class="d">${esc(akunNm(it.oleh))} · ${new Date(it.ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div><button class="lnk neg" data-act="iphhapus" data-i="${i}">Batalkan</button></div>`).join('') : kosong('Antrean kosong.')}
+  ${q.length ? (SES ? `<button class="btn pri" data-act="iphkirim">Kirim ${punya.length} ubahan ke laptop</button>${punya.length < q.length ? `<p class="hint">${q.length - punya.length} ubahan dibuat akun lain – masuk dengan akun itu untuk mengirimnya.</p>` : ''}<ol class="steps hint"><li>Pilih <b>Simpan ke File</b>.</li><li>Buka <b>OneDrive</b> → folder data aplikasi → <b>Masukan iPhone</b> → Simpan.</li><li>Laptop menerapkannya saat dibuka (atau sudah terbuka).</li></ol>` : `<a class="btn pri" href="#/masuk?k=${encodeURIComponent('#/antrean')}">Masuk untuk mengirim</a>`) : ''}</div>
+  ${qf ? `<div class="card"><h2>Pengiriman terakhir</h2><p class="hint" style="margin:0 0 8px">${qf.n} ubahan, ${new Date(qf.ts).toLocaleString('id-ID')}. Bila sudah tersimpan di OneDrive › Masukan iPhone, kosongkan dari antrean. Bila belum, kirim ulang (aman, tidak tercatat dua kali).</p><button class="btn" data-act="iphulang">Kirim ulang</button><button class="btn" data-act="iphklr">Sudah tersimpan – hapus dari antrean</button></div>` : ''}
+  ${SES ? `<p class="hint">Masuk sebagai <b>${esc(SES.nama)}</b> (${esc(PERAN_L[SES.peran])}) · <button class="lnk" data-act="iphkeluar">Keluar</button></p>` : ''}`;
 };
-const optD = () => D.dompet.map(d => `<option value="${esc(d.id)}">${esc(d.nama)}</option>`).join('');
-const FORM_IN = {
-  bayar: () => {
-    const inv = D.invoices.filter(x => !x.batal && x.sisa > 0).sort((a, b) => String(a.no).localeCompare(String(b.no)));
-    if (!inv.length) return kosong('Tidak ada invoice yang belum lunas.');
-    return `<div class="card"><h2>Catat pembayaran invoice</h2><label class="f">Invoice</label><select class="sel" id="f-no">${inv.map(x => `<option value="${esc(x.no)}" data-sisa="${x.sisa}">${esc(x.no)} · ${esc(x.eo || x.acara || '')} · sisa ${rp(x.sisa)}</option>`).join('')}</select>
-    <label class="f">Jenis</label><select class="sel" id="f-k"><option>DP</option><option>Pelunasan</option><option>Cicilan</option></select>
-    <label class="f">Tanggal bayar</label><input class="sel" type="date" id="f-t" value="${today()}">
-    <label class="f">Nominal (Rp)</label><input class="sel" id="f-n" inputmode="numeric" placeholder="0"><button class="lnk" data-act="iphpenuh" style="margin-top:6px">Isi sama dengan sisa tagihan</button>
-    <p class="hint">Uang otomatis tercatat di Kas lewat dompet invoice itu setelah laptop menerapkannya.</p><button class="btn pri" data-act="iphsimpan" data-j="bayar" style="margin-top:10px">Simpan ke antrean</button></div>`;
-  },
-  kas: () => `<div class="card"><h2>Catat uang masuk / keluar</h2><label class="f">Jenis</label><select class="sel" id="f-jenis" data-ch="kas"><option value="keluar">Keluar</option><option value="masuk">Masuk</option><option value="pindah">Pindah dompet</option></select>
-    <label class="f" id="l-dompet">Dompet</label><select class="sel" id="f-dompet">${optD()}</select>
-    <div id="w-ke" hidden><label class="f">Ke dompet</label><select class="sel" id="f-ke">${optD()}</select></div>
-    <div id="w-kat"><label class="f">Kategori</label><select class="sel" id="f-kat"></select></div>
-    <label class="f">Tanggal</label><input class="sel" type="date" id="f-tgl" value="${today()}">
-    <label class="f">Nominal (Rp)</label><input class="sel" id="f-n" inputmode="numeric" placeholder="0">
-    <label class="f">Keterangan</label><input class="sel" id="f-ket" placeholder="mis. beli es batu">
-    <button class="btn pri" data-act="iphsimpan" data-j="kas" style="margin-top:12px">Simpan ke antrean</button></div>`,
-  klien: () => `<div class="card"><h2>Klien / EO baru</h2><label class="f">Nama</label><input class="sel" id="f-nama"><label class="f">PIC</label><input class="sel" id="f-pic"><label class="f">Telepon / WhatsApp</label><input class="sel" id="f-telp" inputmode="tel"><button class="btn pri" data-act="iphsimpan" data-j="klien" style="margin-top:12px">Simpan ke antrean</button></div>`,
-  event: () => `<div class="card"><h2>Event baru</h2><label class="f">Jenis</label><select class="sel" id="f-jenis"><option value="paket">Paket (wedding / acara)</option><option value="percup">Per cup (festival / bazar)</option></select>
-    <label class="f">Nama acara</label><input class="sel" id="f-nama"><label class="f">Tanggal</label><input class="sel" type="date" id="f-tanggal" value="${today()}"><label class="f">Lokasi</label><input class="sel" id="f-lokasi">
-    <label class="f">EO / klien</label><input class="sel" id="f-eo"><label class="f">PIC</label><input class="sel" id="f-pic"><label class="f">Telepon</label><input class="sel" id="f-telp" inputmode="tel"><label class="f">Catatan</label><input class="sel" id="f-cat">
-    <p class="hint">Paket, harga, dan menu dilengkapi di laptop setelah event masuk.</p><button class="btn pri" data-act="iphsimpan" data-j="event" style="margin-top:10px">Simpan ke antrean</button></div>`,
-  closing: () => {
-    const evs = D.events.filter(e => e.st === 'closing').sort((a, b) => b.tgl.localeCompare(a.tgl));
-    if (!evs.length) return kosong('Tidak ada event yang menunggu closing. Event masuk daftar ini mulai hari-H.');
-    return `<div class="card"><h2>Closing: biaya & penjualan</h2><label class="f">Event</label><select class="sel" id="f-ev" data-ch="closing">${evs.map(e => `<option value="${esc(e.id)}">${esc(e.nama)} · ${fDate(e.tgl, 1)}</option>`).join('')}</select>
-    <h3>Biaya event</h3>${[1, 2, 3].map(i => `<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin-bottom:8px"><input class="sel" id="f-bk${i}" placeholder="Keterangan biaya"><input class="sel" id="f-bn${i}" inputmode="numeric" placeholder="Rp"></div><select class="sel" id="f-bd${i}" style="margin-bottom:10px"><option value="tunai">Dibayar dari tunai</option><option value="bca">Dibayar dari BCA</option><option value="gopay">Dibayar dari GoPay</option></select>`).join('')}
-    <h3 id="t-menu"></h3><div id="w-menu"></div><p class="hint">Hanya masuk ke draf closing. Impor GoPay dan “Simpan &amp; tutup event” tetap di laptop.</p>
-    <button class="btn pri" data-act="iphsimpan" data-j="closing" style="margin-top:10px">Simpan ke antrean</button></div>`;
-  }
-};
-function isiKatKas() {
-  const j = $('#f-jenis'); if (!j || !$('#w-ke') || !D) return; const v = j.value, kat = $('#f-kat');
-  $('#w-ke').hidden = v !== 'pindah'; $('#w-kat').hidden = v === 'pindah'; $('#l-dompet').textContent = v === 'pindah' ? 'Dari dompet' : 'Dompet';
-  const L = v === 'masuk' ? (D.katMasuk || { modal: 'Setoran modal', lain: 'Pemasukan lain' }) : (D.katKeluar || { bahan: 'Belanja bahan', pemasaran: 'Pemasaran', operasional: 'Operasional lain', penarikan: 'Penarikan pemilik / bagi hasil' });
-  kat.innerHTML = Object.entries(L).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
-}
-function isiMenuClosing() {
-  if (!D || !$('#f-ev') || !$('#w-menu')) return; const id = $('#f-ev').value, e = D.events.find(x => x.id === id); if (!e) return;
-  $('#t-menu').textContent = e.jenis === 'percup' ? 'Cup terjual tunai per menu' : 'Pax tersaji per menu';
-  $('#w-menu').innerHTML = (e.mn && e.mn.length ? e.mn : []).map(m => `<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:8px;align-items:center;margin-bottom:8px"><span>${esc(m.nama)}</span><input class="sel" data-mid="${esc(m.id)}" inputmode="numeric" placeholder="0"></div>`).join('') || '<p class="hint">Data menu event ini belum ada di file data. Perbarui data dari laptop V15.</p>';
-}
-function vAntrean() {
-  const q = antre(), qf = LS.get(K_QF, null);
-  return `<div class="card"><h2>Antrean usulan (${q.length})</h2>${q.length ? q.map((it, i) => `<div class="li"><div class="m"><div class="t">${teksUsul(it)}</div><div class="d">${PERAN_L[it.peran] || ''} · ${new Date(it.ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div><button class="lnk neg" data-act="iphhapus" data-i="${i}">Hapus</button></div>`).join('') : kosong('Antrean kosong.')}
-  ${q.length ? `<button class="btn pri" data-act="iphkirim" style="margin-top:12px">Kirim ke laptop</button><ol class="steps hint"><li>Pilih <b>Simpan ke File</b> (Save to Files).</li><li>Buka <b>OneDrive</b> → folder data aplikasi → <b>Masukan iPhone</b> → Simpan.</li><li>Laptop menerapkannya saat dibuka (atau sudah terbuka).</li></ol>` : ''}</div>
-  ${qf ? `<div class="card"><h2>Pengiriman terakhir</h2><p class="hint" style="margin:0 0 8px">${qf.n} usulan, ${new Date(qf.ts).toLocaleString('id-ID')}. Bila sudah tersimpan di OneDrive › Masukan iPhone, kosongkan antrean. Bila belum, kirim ulang (aman, tidak akan terhitung dua kali).</p><button class="btn" data-act="iphulang">Kirim ulang</button><button class="btn" data-act="iphklr" style="margin-top:8px">Sudah tersimpan – kosongkan antrean</button></div>` : ''}`;
-}
 async function buatFileMasukan() {
-  const q = antre(); if (!q.length || !SES) return null;
+  const q = antre().filter(it => !it.oleh || it.oleh === SES.id); if (!q.length || !SES) return null;
   const items = q.map(it => ({ id: it.id, jenis: it.jenis, d: it.d })), fid = 'M' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
   const bukti = hex(await crypto.subtle.digest('SHA-256', enc(SES.hash + ':' + fid + ':' + JSON.stringify(items))));
-  const isi = { fmt: 'monza-masukan', v: 1, id: fid, oleh: { id: SES.id, nama: SES.nama }, dibuat: new Date().toISOString(), items, bukti };
-  return { name: 'Masukan-' + fid + '.json', text: JSON.stringify(isi, null, 1), n: items.length };
+  const isi = { fmt: 'monza-masukan', v: 2, id: fid, oleh: { id: SES.id, nama: SES.nama }, dibuat: new Date().toISOString(), items, bukti };
+  return { name: 'Masukan-' + fid + '.json', text: JSON.stringify(isi), n: items.length, ids: q.map(it => it.id) };
 }
 async function bagikanFile(fl) {
   const f = new File([fl.text], fl.name, { type: 'application/json' });
   try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Masukan Monza' }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'batal'; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = fl.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'unduh';
 }
-function bacaForm(j) {
-  const v = id => ($('#' + id) || {}).value || '', err = t => { toast(t); return null; };
-  if (j === 'bayar') { const no = v('f-no'), n = nIn(v('f-n')), t = v('f-t'); const inv = D.invoices.find(x => x.no === no); if (!inv) return err('Pilih invoice.'); if (!n) return err('Isi nominal.'); if (!t) return err('Isi tanggal.'); if (n > inv.sisa) return err('Nominal melebihi sisa tagihan ' + rp(inv.sisa) + '.'); return { no, k: v('f-k'), t, n }; }
-  if (j === 'kas') { const jenis = v('f-jenis'), n = nIn(v('f-n')), tgl = v('f-tgl'); if (!n) return err('Isi nominal.'); if (!tgl) return err('Isi tanggal.'); if (jenis === 'pindah' && v('f-dompet') === v('f-ke')) return err('Dompet asal dan tujuan sama.'); return { jenis, dompet: v('f-dompet'), ke: jenis === 'pindah' ? v('f-ke') : '', kategori: jenis === 'pindah' ? '' : v('f-kat'), tgl, n, ket: v('f-ket').trim() }; }
-  if (j === 'klien') { const nama = v('f-nama').trim(); if (!nama) return err('Isi nama klien.'); return { nama, pic: v('f-pic').trim(), telp: v('f-telp').trim() }; }
-  if (j === 'event') { const nama = v('f-nama').trim(), tanggal = v('f-tanggal'); if (!nama) return err('Isi nama acara.'); if (!tanggal) return err('Isi tanggal.'); return { jenis: v('f-jenis'), nama, tanggal, lokasi: v('f-lokasi').trim(), eo: v('f-eo').trim(), pic: v('f-pic').trim(), telp: v('f-telp').trim(), catatan: v('f-cat').trim() }; }
-  if (j === 'closing') {
-    const eventId = v('f-ev'); if (!eventId) return err('Pilih event.');
-    const biaya = [1, 2, 3].map(i => ({ ket: v('f-bk' + i).trim(), n: nIn(v('f-bn' + i)), dompet: v('f-bd' + i) })).filter(b => b.n > 0).map(b => ({ ket: b.ket || 'Biaya', n: b.n, dompet: b.dompet }));
-    const jml = {}; $$('#w-menu [data-mid]').forEach(i => { if (i.value !== '') jml[i.dataset.mid] = nIn(i.value); });
-    if (!biaya.length && !Object.keys(jml).length) return err('Isi minimal satu biaya atau jumlah menu.');
-    return { eventId, biaya, jml };
-  }
+// ---------- Ikat isian ----------
+function ikat(el) {
+  const b = el.dataset.b; if (!b || !FS) return false;
+  const t = el.dataset.t; let v = el.type === 'checkbox' ? el.checked : el.value;
+  if (t === 'rp') { v = String(num(v) || ''); el.value = fRp(v); }
+  else if (t === 'rps') { const raw = el.value.trim(); v = String(numS(raw) || ''); el.value = /^[-−]$/.test(raw) ? '-' : fRpS(v); }
+  else if (t === 'int') { v = String(num(v) || ''); el.value = v; }
+  setP(FS.rec, b, v); return true;
 }
+function rerenderJaga() { const y = window.scrollY; render(); window.scrollTo(0, y); }
+document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.b && e.target.type !== 'checkbox' && e.target.type !== 'radio' && e.target.tagName !== 'SELECT') ikat(e.target); });
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset && el.dataset.menu && FS) { const id = el.dataset.menu; FS.rec.menuIds = el.checked ? [...new Set([...(FS.rec.menuIds || []), id])] : (FS.rec.menuIds || []).filter(x => x !== id); rerenderJaga(); return; }
+  if (el.dataset && el.dataset.act2 === 'inv-ev' && FS) { const p = RAW().evPrefill[el.value]; if (p) { iPrefill(FS.rec, p); toast('Terisi dari event. Cek lalu simpan.'); } else FS.rec.eventId = ''; rerenderJaga(); return; }
+  if (!(el.dataset && el.dataset.b) || !FS) return;
+  if (el.tagName === 'SELECT' || el.type === 'checkbox' || el.type === 'radio' || el.type === 'date') ikat(el);
+  const re = el.dataset.re;
+  if (re === 'klien') { const k = RAW().klien.find(x => x.id === FS.rec.klienId); if (k) { FS.rec.eo = k.nama; FS.rec.pic = k.pic || FS.rec.pic || ''; FS.rec.telp = k.telp || FS.rec.telp || ''; } rerenderJaga(); }
+  else if (re === 'paket') { const p = RAW().paket.find(x => x.id === FS.rec.paketId); if (p && !num(FS.rec.harga)) FS.rec.harga = String(p.harga || ''); FS.rec.komposisi = komposisiPaket(FS.rec.paketId); rerenderJaga(); }
+  else if (re === 'eo') rerenderJaga();
+  else if (re === 'tglev') { if (!FS.rec.jatuhKosong && FS.rec.tglEv && !rInv(FS.key || '')) FS.rec.jatuh = minHari(FS.rec.tglEv, 14); rerenderJaga(); }
+  else if (re === 'jatuh') { FS.rec.jatuhKosong = !FS.rec.jatuh; }
+  else if (re === '1') rerenderJaga();
+});
+const BARIS = { items: () => ({ d: '', q: '', h: '' }), komposisi: () => ({ menuId: '', cup: '' }), estBiaya: () => ({ ket: '', n: '' }), pays: () => ({ k: '', t: today(), n: '' }), biaya: () => ({ ket: '', n: '', dompet: 'tunai' }) };
 document.addEventListener('click', async e => {
-  const b = e.target.closest('[data-act]'); if (!b || !/^iph/.test(b.dataset.act)) return; const a = b.dataset.act;
-  if (a === 'iphlogin') { const e2 = $('#lg-e'); b.disabled = true; b.textContent = 'Memeriksa…'; await new Promise(r => setTimeout(r, 30)); const r = await masukIn($('#lg-u').value, $('#lg-p').value); b.disabled = false; b.textContent = 'Masuk'; if (!r.ok) { e2.hidden = false; e2.textContent = r.msg; return; } badgeIn(); render(); return; }
-  if (a === 'iphkeluar') { SES = null; SS.set(null); render(); return; }
-  if (a === 'iphpenuh') { const o = $('#f-no').selectedOptions[0]; if (o) { $('#f-n').value = Number(o.dataset.sisa).toLocaleString('id-ID'); } return; }
-  if (a === 'iphsimpan') { const j = b.dataset.j, d = bacaForm(j); if (!d) return; const q = antre(); q.push({ id: idBaru(), jenis: j, d, ts: Date.now(), peran: SES.peran }); setAntre(q); toast('Masuk antrean. Kirim ke laptop dari menu Antrean.'); go('#/input/antrean'); return; }
+  const b = e.target.closest('[data-act]'); if (!b) return; const a = b.dataset.act;
+  if (!/^(iph|frm-|ev-|inv-|kas-|cl-)/.test(a)) return;
+  if (a === 'iphlogin') { const e2 = $('#lg-e'); b.disabled = true; b.textContent = 'Memeriksa…'; await new Promise(r => setTimeout(r, 30)); const r = await masukIn($('#lg-u').value, $('#lg-p').value); b.disabled = false; b.textContent = 'Masuk'; if (!r.ok) { e2.hidden = false; e2.textContent = r.msg; return; } toast('Masuk sebagai ' + SES.nama + '.'); FS = null; go(b.dataset.k || '#/'); return; }
+  if (a === 'iphkeluar') { SES = null; SS.set(null); FS = null; render(); return; }
   if (a === 'iphhapus') { const q = antre(); q.splice(+b.dataset.i, 1); setAntre(q); render(); return; }
   if (a === 'iphkirim' || a === 'iphulang') {
     const fl = a === 'iphulang' ? LS.get(K_QF, null) : await buatFileMasukan(); if (!fl) return;
-    LS.set(K_QF, { name: fl.name, text: fl.text, n: fl.n, ts: Date.now() });
-    const r = await bagikanFile(fl); if (r === 'batal') toast('Pengiriman dibatalkan. Antrean tetap tersimpan.'); else toast(r === 'unduh' ? 'File diunduh. Simpan ke OneDrive › Masukan iPhone, lalu kosongkan antrean.' : 'Pilih Simpan ke File → OneDrive › Masukan iPhone.', 5200);
+    LS.set(K_QF, { name: fl.name, text: fl.text, n: fl.n, ids: fl.ids, ts: Date.now() });
+    const r = await bagikanFile(fl); if (r === 'batal') toast('Pengiriman dibatalkan. Antrean tetap tersimpan.'); else toast(r === 'unduh' ? 'File diunduh. Simpan ke OneDrive › Masukan iPhone.' : 'Pilih Simpan ke File → OneDrive › Masukan iPhone.', 5200);
     render(); return;
   }
-  if (a === 'iphklr') { setAntre([]); LS.del(K_QF); toast('Antrean dikosongkan.'); render(); return; }
+  if (a === 'iphklr') { const qf = LS.get(K_QF, null), ids = new Set((qf && qf.ids) || []); setAntre(antre().filter(it => qf && qf.ids ? !ids.has(it.id) : false)); LS.del(K_QF); toast('Ubahan terkirim dihapus dari antrean.'); render(); return; }
+  if (!FS) return;
+  const F = FS.rec;
+  if (a === 'frm-add') { const p = b.dataset.p; F[p] = F[p] || []; F[p].push(BARIS[p]()); rerenderJaga(); return; }
+  if (a === 'frm-rm') { const p = b.dataset.p; F[p].splice(+b.dataset.i, 1); rerenderJaga(); return; }
+  if (a === 'ev-kompreset') { F.komposisi = komposisiPaket(F.paketId); rerenderJaga(); return; }
+  if (a === 'ev-tpl') { const ada = new Set((F.estBiaya || []).map(x => String(x.ket || '').trim().toLowerCase())); const baru = (RAW().tplBiaya || []).filter(x => !ada.has(String(x.ket).trim().toLowerCase())); F.estBiaya = [...(F.estBiaya || []), ...clone(baru)]; toast(baru.length ? baru.length + ' biaya tetap ditambahkan.' : 'Semua biaya tetap sudah ada.'); rerenderJaga(); return; }
+  if (a === 'ev-simpan') {
+    if (!String(F.nama || '').trim() || !F.tanggal) { toast('Isi nama acara dan tanggal event dulu.'); return; }
+    if (F.tanggalSelesai && F.tanggalSelesai < F.tanggal) { toast('Tanggal selesai tidak boleh sebelum tanggal event.'); return; }
+    antreSimpan((FS.baru ? 'Event baru: ' : 'Ubah event: ') + F.nama, FS.baru ? '#/event' : '#/event/' + encodeURIComponent(FS.key)); return;
+  }
+  if (a === 'ev-hapus') {
+    const ev = D.events.find(x => x.id === FS.key), cl = RAW().closing.some(c => c.id === FS.key) || RAW().clFinal.includes(FS.key);
+    if ((ev && ev.inv) || cl) { toast('Event ini masih punya ' + [ev && ev.inv ? 'invoice ' + ev.inv.no : '', cl ? 'closing' : ''].filter(Boolean).join(' dan ') + ', jadi belum bisa dihapus. Hapus invoicenya dulu (bila belum ada pembayaran) atau ubah status menjadi Dibatalkan.', 5200); return; }
+    if (!yakin(b)) return; antreHapus('events', FS.key, FS.base, 'Hapus event: ' + (F.nama || FS.key), '#/event'); return;
+  }
+  if (a === 'inv-addpay') { F.pays.push({ k: F.pays.length ? 'Pelunasan' : 'DP Pertama', t: today(), n: '' }); rerenderJaga(); return; }
+  if (a === 'inv-unl') { FS.ui.unl = { ...(FS.ui.unl || {}), [b.dataset.i]: 1 }; rerenderJaga(); return; }
+  if (a === 'inv-simpan') {
+    if (!String(F.eo || F.acara || '').trim()) { toast('Isi nama EO atau nama acara dulu.'); return; }
+    F.pays = F.pays.filter(p => num(p.n));
+    antreSimpan((FS.baru ? 'Invoice baru: ' : 'Ubah invoice ' + FS.key + ': ') + (F.eo || F.acara), FS.baru ? '#/invoice' : '#/invoice/' + encodeURIComponent(FS.key)); return;
+  }
+  if (a === 'inv-hapus') { if ((F.pays || []).some(p => num(p.n) && p.s)) { toast('Invoice yang sudah ada pembayaran tidak bisa dihapus; centang “Acara dibatalkan” lalu simpan.', 5200); return; } if (!yakin(b)) return; antreHapus('invoices', FS.key, FS.base, 'Hapus invoice ' + FS.key, '#/invoice'); return; }
+  if (a === 'kas-simpan') {
+    if (!num(F.n) || !F.tgl) { toast('Isi tanggal dan nominal.'); return; }
+    if (F.jenis === 'pindah' && F.dompet === F.ke) { toast('Dompet asal dan tujuan sama.'); return; }
+    antreSimpan((FS.baru ? 'Kas baru ' : 'Ubah kas ') + F.jenis + ': ' + rp(num(F.n)) + (F.ket ? ' · ' + F.ket : ''), '#/kas'); return;
+  }
+  if (a === 'kas-hapus') { if (!yakin(b)) return; antreHapus('kas', FS.key, FS.base, 'Hapus kas: ' + rp(num(F.n)) + (F.ket ? ' · ' + F.ket : ''), '#/kas'); return; }
+  if (a === 'cl-addb') { F.biaya.push(BARIS.biaya()); rerenderJaga(); return; }
+  if (a === 'cl-simpan') { const ev = D.events.find(x => x.id === FS.key); antreSimpan('Draf closing: ' + (ev ? ev.nama : FS.key), '#/event/' + encodeURIComponent(FS.key)); return; }
+  if (a === 'cl-hapus') { if (!yakin(b)) return; const ev = D.events.find(x => x.id === FS.key); antreHapus('closing', FS.key, FS.base, 'Hapus draf closing: ' + (ev ? ev.nama : FS.key), '#/event/' + encodeURIComponent(FS.key)); return; }
 });
-document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.ch === 'kas') isiKatKas(); if (t.dataset && t.dataset.ch === 'closing') isiMenuClosing(); });
-document.addEventListener('input', e => { if (e.target.id === 'f-n' || /^f-bn\d$/.test(e.target.id) || (e.target.dataset && e.target.dataset.mid !== undefined && false)) rpIn(e.target); });
-function postRender() { badgeIn(); isiKatKas(); isiMenuClosing(); }
+// ---------- Tombol di halaman lihat ----------
+function aksiEvent(e) {
+  const r = rEv(e.id); if (!r) return '';
+  let h = '';
+  if (bisa('cf')) h += btnA('#/event/' + encodeURIComponent(e.id) + '/ubah', 'Ubah atau hapus event');
+  return pendChip('events', e.id) + h;
+}
+function aksiClosing(e) {
+  if (!bisa('op') || !RAW()) return '';
+  const ex = RAW().closing.find(c => c.id === e.id), nb = RAW().clBaru[e.id];
+  if (!ex && !nb) return '';
+  return `<div class="card"><h2>Closing</h2>${pendChip('closing', e.id)}<p class="hint" style="margin:0">${ex ? 'Draf closing tersimpan, belum ditutup.' : 'Event sudah hari-H – saatnya closing.'}</p>${btnA('#/event/' + encodeURIComponent(e.id) + '/closing', ex ? 'Ubah draf closing' : 'Isi closing', 'pri')}</div>`;
+}
+function postRender() { qbar(); }
 
 // ---------- Mulai ----------
 (async () => {
