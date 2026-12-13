@@ -88,10 +88,13 @@ label.f{display:block;font-size:13px;font-weight:700;color:var(--mute);margin:10
 .welcome h2{font-size:21px;margin:0 0 6px}
 ol.steps{padding-left:20px;margin:6px 0;font-size:14px}ol.steps li{margin:5px 0}
 .mini{font-size:12px;color:var(--mute)}
+.ib{position:relative;text-decoration:none}.ib.has::after{content:attr(data-n);position:absolute;top:-5px;right:-5px;background:var(--red);color:#fff;border-radius:99px;font-size:11px;font-weight:800;min-width:18px;height:18px;display:grid;place-items:center;padding:0 4px}
+.lnk{background:none;border:0;padding:4px 0;font-weight:700;color:var(--ink2);font-size:13.5px;text-decoration:underline;cursor:pointer}.lnk.neg{color:var(--red)}
+input.sel,select.sel{margin-bottom:2px}
 </style>
 </head>
 <body>
-<header class="top"><div class="row"><img src="logo-red.png" alt="Monza"><h1 id="ttl">Beranda</h1><button class="ib" id="btnUpd" aria-label="Perbarui data">↻</button></div><div class="upd" id="upd"></div></header>
+<header class="top"><div class="row"><img src="logo-red.png" alt="Monza"><h1 id="ttl">Beranda</h1><a class="ib" id="btnIn" href="#/input" aria-label="Input">＋</a><button class="ib" id="btnUpd" aria-label="Perbarui data">↻</button></div><div class="upd" id="upd"></div></header>
 <main id="view"></main>
 <nav class="nav" id="nav">
   <a href="#/" data-t="beranda"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Beranda</a>
@@ -102,6 +105,7 @@ ol.steps{padding-left:20px;margin:6px 0;font-size:14px}ol.steps li{margin:5px 0}
 </nav>
 <div class="toast" id="toast"></div>
 <input type="file" id="fileIn" accept=".json,application/json" hidden>
+<script src="scrypt.js"></script>
 <script src="iphone.js"></script>
 </body>
 </html>

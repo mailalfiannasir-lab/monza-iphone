@@ -1,4 +1,4 @@
-// Monza Workspace iPhone (V13, tahap 1: hanya melihat)
+// Monza Workspace iPhone (V15: melihat + input tahap 1 lewat antrean ke laptop)
 // Membaca file "Monza iPhone Data.json" yang dibuat aplikasi laptop (folder data › Ringkasan iPhone).
 // Sumber data: (1) file dipilih lewat aplikasi Files (OneDrive), atau (2) login Microsoft → diambil otomatis dari OneDrive.
 // Semua angka sudah dihitung oleh aplikasi laptop; halaman ini hanya menampilkan, menjumlahkan per rentang, dan menyusun pesan WA.
@@ -319,7 +319,7 @@ V.atur = () => {
   </div>
   ${D ? `<div class="card"><h2>Data yang tampil</h2>${kv('Dibuat di laptop', new Date(D.dibuat).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}${kv('Perangkat', esc(D.dev || '—'))}${kv('Versi aplikasi laptop', esc(D.appv || '—'))}${kv('Diambil lewat', D._sumber === 'ms' ? 'Login Microsoft' : 'File')}${kv('Isi', D.events.length + ' event · ' + D.invoices.length + ' invoice · ' + D.kas.length + ' catatan kas')}
     <button class="btn" data-act="hapus">Hapus data dari iPhone ini</button></div>` : ''}
-  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone – tahap 1, hanya melihat. Semua perubahan data (event, invoice, pembayaran, closing, kas) tetap dilakukan di aplikasi laptop. Data tersimpan di iPhone ini saja, jadi tetap bisa dibuka tanpa internet.</p></div>`;
+  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V15. Bisa melihat data dan mengirim input tahap 1 (pembayaran invoice, catatan Kas, klien baru, event baru, biaya & penjualan di draf closing) lewat tombol ＋. Input masuk antrean, lalu dikirim sebagai file ke OneDrive › Masukan iPhone dan diterapkan laptop saat dibuka. Penawaran, resep, harga, impor GoPay, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
 };
 
 function vSelamat() {
@@ -332,7 +332,7 @@ function vSelamat() {
 }
 
 // ---------- Rute ----------
-const TTL = { beranda: 'Beranda', event: 'Event', invoice: 'Invoice', kas: 'Kas', laporan: 'Laporan', atur: 'Pengaturan' };
+const TTL = { beranda: 'Beranda', event: 'Event', invoice: 'Invoice', kas: 'Kas', laporan: 'Laporan', atur: 'Pengaturan', input: 'Input' };
 function render() {
   const h = location.hash.slice(1) || '/', [p, qs] = h.split('?'), q = new URLSearchParams(qs || ''), seg = p.split('/').filter(Boolean).map(decodeURIComponent);
   const page = seg[0] || 'beranda', view = $('#view');
@@ -350,9 +350,11 @@ function render() {
     else if (!D) html = vSelamat();
     else if (page === 'event' && seg[1]) html = V.eventDetail(seg[1]);
     else if (page === 'invoice' && seg[1]) html = V.invoiceDetail(seg[1]);
+    else if (page === 'input') html = V.input(q, seg);
     else html = (V[page] || V.beranda)(q);
   } catch (e) { console.error(e); html = `<div class="box bad">Halaman ini gagal ditampilkan (${esc(e.message)}). Coba perbarui data.</div>`; }
   view.innerHTML = html;
+  if (typeof postRender === 'function') postRender();
   $$('.tabs .tab.on', view).forEach(t => { const bar = t.parentNode; bar.scrollLeft = t.offsetLeft - bar.clientWidth / 2 + t.clientWidth / 2; });
   if (render.last !== h) { window.scrollTo(0, 0); render.last = h; }
 }
@@ -385,6 +387,150 @@ document.addEventListener('input', e => {
   const tmp = document.createElement('div'); tmp.innerHTML = (p.startsWith('/event') ? V.event : V.invoice)(q);
   $('#hasil').innerHTML = $('#hasil', tmp).innerHTML;
 });
+
+// ---------- V15: Input dari iPhone (antrean usulan → file di OneDrive › Masukan iPhone → diterapkan laptop) ----------
+// iPhone tidak menulis ke data asli. Usulan disimpan di antrean, lalu "Kirim ke laptop" membuat satu file kecil yang disimpan
+// ke folder OneDrive "Masukan iPhone" lewat aplikasi Files. Laptop yang dibuka menerapkannya (cek peran & revisi di laptop).
+const K_Q = 'mz_iph_q', K_QF = 'mz_iph_qfile';
+const PZ = { admin: ['cf', 'op'], commerce: ['cf'], operation: ['op'] };
+const PERAN_L = { admin: 'Admin', commerce: 'Commerce & Finance', operation: 'Operation' };
+const SS = { get() { try { return JSON.parse(sessionStorage.getItem('mz_iph_ses') || 'null'); } catch (e) { return null; } }, set(v) { try { v ? sessionStorage.setItem('mz_iph_ses', JSON.stringify(v)) : sessionStorage.removeItem('mz_iph_ses'); } catch (e) {} } };
+let SES = SS.get();
+const antre = () => LS.get(K_Q, []);
+const setAntre = q => { LS.set(K_Q, q); badgeIn(); };
+const bolehZ = z => !!(SES && (PZ[SES.peran] || []).includes(z));
+const rpIn = el => { const n = String(el.value).replace(/\D/g, ''); el.value = n ? Number(n).toLocaleString('id-ID') : ''; };
+const nIn = s => Number(String(s || '').replace(/\D/g, '')) || 0;
+const idBaru = () => 'I' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 6).toUpperCase();
+const hex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+const enc = s => new TextEncoder().encode(String(s));
+function badgeIn() { const b = $('#btnIn'); if (!b) return; const n = antre().length; b.dataset.n = n || ''; b.classList.toggle('has', !!n); }
+async function masukIn(id, sandi) {
+  const a = ((D && D.akun) || []).find(x => x.id === id); if (!a) return { ok: false, msg: 'Akun tidak ditemukan.' };
+  if (!window.scrypt) return { ok: false, msg: 'Pustaka login belum termuat. Muat ulang aplikasi.' };
+  const dk = await window.scrypt.scrypt(enc(sandi), enc(a.salt), 16384, 8, 1, 32);
+  if (hex(dk) !== a.hash) return { ok: false, msg: 'Kata sandi salah.' };
+  SES = { id: a.id, nama: a.nama, peran: a.peran, hash: a.hash }; SS.set(SES); return { ok: true };
+}
+const kosongOpt = t => `<option value="">${t}</option>`;
+const teksUsul = it => {
+  const d = it.d || {}, ev = D && D.events.find(e => e.id === d.eventId);
+  switch (it.jenis) {
+    case 'bayar': return `Pembayaran ${d.no}: ${d.k} ${rp(d.n)} · ${fDate(d.t, 1)}`;
+    case 'kas': return `Kas ${d.jenis}: ${rp(d.n)} · ${esc(d.ket || d.kategori || '')} · ${fDate(d.tgl, 1)}`;
+    case 'klien': return `Klien baru: ${d.nama}`;
+    case 'event': return `Event baru: ${d.nama} · ${fDate(d.tanggal, 1)}`;
+    case 'closing': return `Closing ${ev ? ev.nama : d.eventId}: ${(d.biaya || []).length} biaya, ${Object.keys(d.jml || {}).length} menu`;
+    default: return it.jenis;
+  }
+};
+const MENU_IN = [['bayar', 'Catat pembayaran invoice', 'cf', 'DP atau pelunasan dari klien'], ['kas', 'Catat uang masuk / keluar', 'cf', 'Catatan Kas manual'], ['klien', 'Klien / EO baru', 'cf', 'Nama, PIC, telepon'], ['event', 'Event baru', 'cf', 'Rencana event; paket & harga dilengkapi di laptop'], ['closing', 'Closing: biaya & penjualan', 'op', 'Masuk ke draf closing; ditutup di laptop']];
+V.input = (q, seg) => {
+  const sub = seg && seg[1];
+  if (!D) return kosong('Ambil data dulu dari file data laptop (Pengaturan atau tombol ↻).');
+  if (!D.akun || !D.akun.length) return `<div class="box warn">Data dari laptop belum memuat akun untuk login iPhone. Buka aplikasi laptop V15 sebagai Admin, tunggu OneDrive sinkron, lalu ambil data lagi.</div>`;
+  if (!SES) return `<div class="card"><h2>Masuk untuk input</h2><label class="f">Nama</label><select class="sel" id="lg-u">${D.akun.map(a => `<option value="${esc(a.id)}">${esc(a.nama)} – ${esc(PERAN_L[a.peran] || a.peran)}</option>`).join('')}</select><label class="f">Kata sandi</label><input class="sel" type="password" id="lg-p" autocomplete="current-password"><div class="box bad" id="lg-e" hidden style="margin-top:10px"></div><button class="btn pri" data-act="iphlogin" style="margin-top:12px">Masuk</button><p class="hint">Kata sandi sama dengan di aplikasi laptop (dibuat Admin). Input dari iPhone masuk ke antrean, bukan langsung ke data.</p></div>`;
+  const nq = antre().length;
+  const head = `<div class="mini" style="margin:2px 0 10px">Masuk sebagai <b>${esc(SES.nama)}</b> (${esc(PERAN_L[SES.peran])}) · <a href="#/input/antrean" style="font-weight:700">Antrean ${nq}</a> · <button class="lnk" data-act="iphkeluar">Keluar</button></div>`;
+  if (!sub) return head + `<div class="card"><h2>Input dari iPhone</h2>${MENU_IN.filter(m => bolehZ(m[2])).map(m => `<a class="li" href="#/input/${m[0]}"><div class="m"><div class="t">${m[1]}</div><div class="d">${m[3]}</div></div><div class="r">›</div></a>`).join('') || kosong('Peran ini tidak punya form input.')}</div>${nq ? `<a class="btn pri" href="#/input/antrean">Kirim ${nq} usulan ke laptop</a>` : ''}`;
+  if (sub === 'antrean') return head + vAntrean();
+  const m = MENU_IN.find(x => x[0] === sub); if (!m || !bolehZ(m[2])) return head + '<div class="box warn">Form ini tidak tersedia untuk peran Anda.</div>';
+  return head + `<a class="back" href="#/input">← Kembali</a>` + FORM_IN[sub]();
+};
+const optD = () => D.dompet.map(d => `<option value="${esc(d.id)}">${esc(d.nama)}</option>`).join('');
+const FORM_IN = {
+  bayar: () => {
+    const inv = D.invoices.filter(x => !x.batal && x.sisa > 0).sort((a, b) => String(a.no).localeCompare(String(b.no)));
+    if (!inv.length) return kosong('Tidak ada invoice yang belum lunas.');
+    return `<div class="card"><h2>Catat pembayaran invoice</h2><label class="f">Invoice</label><select class="sel" id="f-no">${inv.map(x => `<option value="${esc(x.no)}" data-sisa="${x.sisa}">${esc(x.no)} · ${esc(x.eo || x.acara || '')} · sisa ${rp(x.sisa)}</option>`).join('')}</select>
+    <label class="f">Jenis</label><select class="sel" id="f-k"><option>DP</option><option>Pelunasan</option><option>Cicilan</option></select>
+    <label class="f">Tanggal bayar</label><input class="sel" type="date" id="f-t" value="${today()}">
+    <label class="f">Nominal (Rp)</label><input class="sel" id="f-n" inputmode="numeric" placeholder="0"><button class="lnk" data-act="iphpenuh" style="margin-top:6px">Isi sama dengan sisa tagihan</button>
+    <p class="hint">Uang otomatis tercatat di Kas lewat dompet invoice itu setelah laptop menerapkannya.</p><button class="btn pri" data-act="iphsimpan" data-j="bayar" style="margin-top:10px">Simpan ke antrean</button></div>`;
+  },
+  kas: () => `<div class="card"><h2>Catat uang masuk / keluar</h2><label class="f">Jenis</label><select class="sel" id="f-jenis" data-ch="kas"><option value="keluar">Keluar</option><option value="masuk">Masuk</option><option value="pindah">Pindah dompet</option></select>
+    <label class="f" id="l-dompet">Dompet</label><select class="sel" id="f-dompet">${optD()}</select>
+    <div id="w-ke" hidden><label class="f">Ke dompet</label><select class="sel" id="f-ke">${optD()}</select></div>
+    <div id="w-kat"><label class="f">Kategori</label><select class="sel" id="f-kat"></select></div>
+    <label class="f">Tanggal</label><input class="sel" type="date" id="f-tgl" value="${today()}">
+    <label class="f">Nominal (Rp)</label><input class="sel" id="f-n" inputmode="numeric" placeholder="0">
+    <label class="f">Keterangan</label><input class="sel" id="f-ket" placeholder="mis. beli es batu">
+    <button class="btn pri" data-act="iphsimpan" data-j="kas" style="margin-top:12px">Simpan ke antrean</button></div>`,
+  klien: () => `<div class="card"><h2>Klien / EO baru</h2><label class="f">Nama</label><input class="sel" id="f-nama"><label class="f">PIC</label><input class="sel" id="f-pic"><label class="f">Telepon / WhatsApp</label><input class="sel" id="f-telp" inputmode="tel"><button class="btn pri" data-act="iphsimpan" data-j="klien" style="margin-top:12px">Simpan ke antrean</button></div>`,
+  event: () => `<div class="card"><h2>Event baru</h2><label class="f">Jenis</label><select class="sel" id="f-jenis"><option value="paket">Paket (wedding / acara)</option><option value="percup">Per cup (festival / bazar)</option></select>
+    <label class="f">Nama acara</label><input class="sel" id="f-nama"><label class="f">Tanggal</label><input class="sel" type="date" id="f-tanggal" value="${today()}"><label class="f">Lokasi</label><input class="sel" id="f-lokasi">
+    <label class="f">EO / klien</label><input class="sel" id="f-eo"><label class="f">PIC</label><input class="sel" id="f-pic"><label class="f">Telepon</label><input class="sel" id="f-telp" inputmode="tel"><label class="f">Catatan</label><input class="sel" id="f-cat">
+    <p class="hint">Paket, harga, dan menu dilengkapi di laptop setelah event masuk.</p><button class="btn pri" data-act="iphsimpan" data-j="event" style="margin-top:10px">Simpan ke antrean</button></div>`,
+  closing: () => {
+    const evs = D.events.filter(e => e.st === 'closing').sort((a, b) => b.tgl.localeCompare(a.tgl));
+    if (!evs.length) return kosong('Tidak ada event yang menunggu closing. Event masuk daftar ini mulai hari-H.');
+    return `<div class="card"><h2>Closing: biaya & penjualan</h2><label class="f">Event</label><select class="sel" id="f-ev" data-ch="closing">${evs.map(e => `<option value="${esc(e.id)}">${esc(e.nama)} · ${fDate(e.tgl, 1)}</option>`).join('')}</select>
+    <h3>Biaya event</h3>${[1, 2, 3].map(i => `<div style="display:grid;grid-template-columns:1.4fr 1fr;gap:8px;margin-bottom:8px"><input class="sel" id="f-bk${i}" placeholder="Keterangan biaya"><input class="sel" id="f-bn${i}" inputmode="numeric" placeholder="Rp"></div><select class="sel" id="f-bd${i}" style="margin-bottom:10px"><option value="tunai">Dibayar dari tunai</option><option value="bca">Dibayar dari BCA</option><option value="gopay">Dibayar dari GoPay</option></select>`).join('')}
+    <h3 id="t-menu"></h3><div id="w-menu"></div><p class="hint">Hanya masuk ke draf closing. Impor GoPay dan “Simpan &amp; tutup event” tetap di laptop.</p>
+    <button class="btn pri" data-act="iphsimpan" data-j="closing" style="margin-top:10px">Simpan ke antrean</button></div>`;
+  }
+};
+function isiKatKas() {
+  const j = $('#f-jenis'); if (!j || !$('#w-ke') || !D) return; const v = j.value, kat = $('#f-kat');
+  $('#w-ke').hidden = v !== 'pindah'; $('#w-kat').hidden = v === 'pindah'; $('#l-dompet').textContent = v === 'pindah' ? 'Dari dompet' : 'Dompet';
+  const L = v === 'masuk' ? (D.katMasuk || { modal: 'Setoran modal', lain: 'Pemasukan lain' }) : (D.katKeluar || { bahan: 'Belanja bahan', pemasaran: 'Pemasaran', operasional: 'Operasional lain', penarikan: 'Penarikan pemilik / bagi hasil' });
+  kat.innerHTML = Object.entries(L).map(([k, l]) => `<option value="${esc(k)}">${esc(l)}</option>`).join('');
+}
+function isiMenuClosing() {
+  if (!D || !$('#f-ev') || !$('#w-menu')) return; const id = $('#f-ev').value, e = D.events.find(x => x.id === id); if (!e) return;
+  $('#t-menu').textContent = e.jenis === 'percup' ? 'Cup terjual tunai per menu' : 'Pax tersaji per menu';
+  $('#w-menu').innerHTML = (e.mn && e.mn.length ? e.mn : []).map(m => `<div style="display:grid;grid-template-columns:1.6fr 1fr;gap:8px;align-items:center;margin-bottom:8px"><span>${esc(m.nama)}</span><input class="sel" data-mid="${esc(m.id)}" inputmode="numeric" placeholder="0"></div>`).join('') || '<p class="hint">Data menu event ini belum ada di file data. Perbarui data dari laptop V15.</p>';
+}
+function vAntrean() {
+  const q = antre(), qf = LS.get(K_QF, null);
+  return `<div class="card"><h2>Antrean usulan (${q.length})</h2>${q.length ? q.map((it, i) => `<div class="li"><div class="m"><div class="t">${teksUsul(it)}</div><div class="d">${PERAN_L[it.peran] || ''} · ${new Date(it.ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div><button class="lnk neg" data-act="iphhapus" data-i="${i}">Hapus</button></div>`).join('') : kosong('Antrean kosong.')}
+  ${q.length ? `<button class="btn pri" data-act="iphkirim" style="margin-top:12px">Kirim ke laptop</button><ol class="steps hint"><li>Pilih <b>Simpan ke File</b> (Save to Files).</li><li>Buka <b>OneDrive</b> → folder data aplikasi → <b>Masukan iPhone</b> → Simpan.</li><li>Laptop menerapkannya saat dibuka (atau sudah terbuka).</li></ol>` : ''}</div>
+  ${qf ? `<div class="card"><h2>Pengiriman terakhir</h2><p class="hint" style="margin:0 0 8px">${qf.n} usulan, ${new Date(qf.ts).toLocaleString('id-ID')}. Bila sudah tersimpan di OneDrive › Masukan iPhone, kosongkan antrean. Bila belum, kirim ulang (aman, tidak akan terhitung dua kali).</p><button class="btn" data-act="iphulang">Kirim ulang</button><button class="btn" data-act="iphklr" style="margin-top:8px">Sudah tersimpan – kosongkan antrean</button></div>` : ''}`;
+}
+async function buatFileMasukan() {
+  const q = antre(); if (!q.length || !SES) return null;
+  const items = q.map(it => ({ id: it.id, jenis: it.jenis, d: it.d })), fid = 'M' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
+  const bukti = hex(await crypto.subtle.digest('SHA-256', enc(SES.hash + ':' + fid + ':' + JSON.stringify(items))));
+  const isi = { fmt: 'monza-masukan', v: 1, id: fid, oleh: { id: SES.id, nama: SES.nama }, dibuat: new Date().toISOString(), items, bukti };
+  return { name: 'Masukan-' + fid + '.json', text: JSON.stringify(isi, null, 1), n: items.length };
+}
+async function bagikanFile(fl) {
+  const f = new File([fl.text], fl.name, { type: 'application/json' });
+  try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Masukan Monza' }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'batal'; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = fl.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'unduh';
+}
+function bacaForm(j) {
+  const v = id => ($('#' + id) || {}).value || '', err = t => { toast(t); return null; };
+  if (j === 'bayar') { const no = v('f-no'), n = nIn(v('f-n')), t = v('f-t'); const inv = D.invoices.find(x => x.no === no); if (!inv) return err('Pilih invoice.'); if (!n) return err('Isi nominal.'); if (!t) return err('Isi tanggal.'); if (n > inv.sisa) return err('Nominal melebihi sisa tagihan ' + rp(inv.sisa) + '.'); return { no, k: v('f-k'), t, n }; }
+  if (j === 'kas') { const jenis = v('f-jenis'), n = nIn(v('f-n')), tgl = v('f-tgl'); if (!n) return err('Isi nominal.'); if (!tgl) return err('Isi tanggal.'); if (jenis === 'pindah' && v('f-dompet') === v('f-ke')) return err('Dompet asal dan tujuan sama.'); return { jenis, dompet: v('f-dompet'), ke: jenis === 'pindah' ? v('f-ke') : '', kategori: jenis === 'pindah' ? '' : v('f-kat'), tgl, n, ket: v('f-ket').trim() }; }
+  if (j === 'klien') { const nama = v('f-nama').trim(); if (!nama) return err('Isi nama klien.'); return { nama, pic: v('f-pic').trim(), telp: v('f-telp').trim() }; }
+  if (j === 'event') { const nama = v('f-nama').trim(), tanggal = v('f-tanggal'); if (!nama) return err('Isi nama acara.'); if (!tanggal) return err('Isi tanggal.'); return { jenis: v('f-jenis'), nama, tanggal, lokasi: v('f-lokasi').trim(), eo: v('f-eo').trim(), pic: v('f-pic').trim(), telp: v('f-telp').trim(), catatan: v('f-cat').trim() }; }
+  if (j === 'closing') {
+    const eventId = v('f-ev'); if (!eventId) return err('Pilih event.');
+    const biaya = [1, 2, 3].map(i => ({ ket: v('f-bk' + i).trim(), n: nIn(v('f-bn' + i)), dompet: v('f-bd' + i) })).filter(b => b.n > 0).map(b => ({ ket: b.ket || 'Biaya', n: b.n, dompet: b.dompet }));
+    const jml = {}; $$('#w-menu [data-mid]').forEach(i => { if (i.value !== '') jml[i.dataset.mid] = nIn(i.value); });
+    if (!biaya.length && !Object.keys(jml).length) return err('Isi minimal satu biaya atau jumlah menu.');
+    return { eventId, biaya, jml };
+  }
+}
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-act]'); if (!b || !/^iph/.test(b.dataset.act)) return; const a = b.dataset.act;
+  if (a === 'iphlogin') { const e2 = $('#lg-e'); b.disabled = true; b.textContent = 'Memeriksa…'; await new Promise(r => setTimeout(r, 30)); const r = await masukIn($('#lg-u').value, $('#lg-p').value); b.disabled = false; b.textContent = 'Masuk'; if (!r.ok) { e2.hidden = false; e2.textContent = r.msg; return; } badgeIn(); render(); return; }
+  if (a === 'iphkeluar') { SES = null; SS.set(null); render(); return; }
+  if (a === 'iphpenuh') { const o = $('#f-no').selectedOptions[0]; if (o) { $('#f-n').value = Number(o.dataset.sisa).toLocaleString('id-ID'); } return; }
+  if (a === 'iphsimpan') { const j = b.dataset.j, d = bacaForm(j); if (!d) return; const q = antre(); q.push({ id: idBaru(), jenis: j, d, ts: Date.now(), peran: SES.peran }); setAntre(q); toast('Masuk antrean. Kirim ke laptop dari menu Antrean.'); go('#/input/antrean'); return; }
+  if (a === 'iphhapus') { const q = antre(); q.splice(+b.dataset.i, 1); setAntre(q); render(); return; }
+  if (a === 'iphkirim' || a === 'iphulang') {
+    const fl = a === 'iphulang' ? LS.get(K_QF, null) : await buatFileMasukan(); if (!fl) return;
+    LS.set(K_QF, { name: fl.name, text: fl.text, n: fl.n, ts: Date.now() });
+    const r = await bagikanFile(fl); if (r === 'batal') toast('Pengiriman dibatalkan. Antrean tetap tersimpan.'); else toast(r === 'unduh' ? 'File diunduh. Simpan ke OneDrive › Masukan iPhone, lalu kosongkan antrean.' : 'Pilih Simpan ke File → OneDrive › Masukan iPhone.', 5200);
+    render(); return;
+  }
+  if (a === 'iphklr') { setAntre([]); LS.del(K_QF); toast('Antrean dikosongkan.'); render(); return; }
+});
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && t.dataset.ch === 'kas') isiKatKas(); if (t.dataset && t.dataset.ch === 'closing') isiMenuClosing(); });
+document.addEventListener('input', e => { if (e.target.id === 'f-n' || /^f-bn\d$/.test(e.target.id) || (e.target.dataset && e.target.dataset.mid !== undefined && false)) rpIn(e.target); });
+function postRender() { badgeIn(); isiKatKas(); isiMenuClosing(); }
 
 // ---------- Mulai ----------
 (async () => {
