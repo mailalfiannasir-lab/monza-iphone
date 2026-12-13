@@ -1,4 +1,4 @@
-// Monza Workspace iPhone (V16: melihat + tambah/ubah/hapus di dalam menu Event, Invoice, Kas; lewat antrean ke laptop)
+// Monza Workspace iPhone (V18: kirim langsung ke OneDrive bila masuk Microsoft; V16: melihat + tambah/ubah/hapus di dalam menu Event, Invoice, Kas; lewat antrean ke laptop)
 // Membaca file "Monza iPhone Data.json" yang dibuat aplikasi laptop (folder data › Ringkasan iPhone).
 // Sumber data: (1) file dipilih lewat aplikasi Files (OneDrive), atau (2) login Microsoft → diambil otomatis dari OneDrive.
 // Semua angka sudah dihitung oleh aplikasi laptop; halaman ini hanya menampilkan, menjumlahkan per rentang, dan menyusun pesan WA.
@@ -28,7 +28,9 @@ const LS = {
 };
 const K_DATA = 'mz_iph_data', K_CFG = 'mz_iph_cfg', K_TOK = 'mz_iph_tok', K_PKCE = 'mz_iph_pkce', K_RG = 'mz_iph_rg';
 const PATH_DEF = '2. Areas/Bussiness/Monza Coffee/Monza Coffee App/Monza Coffe Workspace App/Data Aplikasi/Ringkasan iPhone/Monza iPhone Data.json';
-let CFG = { src: 'file', clientId: '', path: PATH_DEF, ...LS.get(K_CFG, {}) };
+const CLIENT_ID_MONZA = '66b0fb81-0a13-4e69-87b8-b8c94c04b9b9'; // V18: aplikasi "Monza Workspace iPhone" (Entra, Default Directory akun pemilik; akun Microsoft pribadi)
+let CFG = { src: 'file', clientId: CLIENT_ID_MONZA, path: PATH_DEF, ...LS.get(K_CFG, {}) };
+if (!CFG.clientId) CFG.clientId = CLIENT_ID_MONZA;
 let D = LS.get(K_DATA, null);
 const saveCfg = () => LS.set(K_CFG, CFG);
 
@@ -55,7 +57,7 @@ $('#fileIn').addEventListener('change', async e => {
 
 // ---------- Sumber 2: login Microsoft (OneDrive) ----------
 const AUTH = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
-const SCOPE = 'Files.Read offline_access';
+const SCOPE = 'Files.ReadWrite offline_access'; // V18: baca data + tulis kiriman ke OneDrive
 const redirectUri = () => location.origin + location.pathname;
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 async function msLogin() {
@@ -70,7 +72,7 @@ async function tokenReq(body) {
   const r = await fetch(AUTH + 'token', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: CFG.clientId, scope: SCOPE, ...body }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok || !j.access_token) throw new Error(j.error_description ? j.error_description.split('\r\n')[0] : 'Login Microsoft gagal.');
-  const tok = { at: j.access_token, exp: Date.now() + (j.expires_in - 120) * 1000, rt: j.refresh_token || '', rtT: Date.now() };
+  const tok = { at: j.access_token, exp: Date.now() + (j.expires_in - 120) * 1000, rt: j.refresh_token || '', rtT: body.grant_type === 'refresh_token' ? ((LS.get(K_TOK, null) || {}).rtT || Date.now()) : Date.now(), sc: String(j.scope || '').toLowerCase() };
   LS.set(K_TOK, tok); return tok;
 }
 async function msBalikLogin() { // dipanggil saat halaman dibuka kembali dari halaman login Microsoft
@@ -101,6 +103,24 @@ async function msAmbil(diam) {
   } catch (e) { if (!diam) toast(e.message || 'Tidak bisa mengambil data (cek internet).', 4500); return false; }
 }
 const msMasuk = () => !!LS.get(K_TOK, null);
+// V18: izin tulis (Files.ReadWrite) – token lama dari V17 hanya punya izin baca, jadi perlu masuk ulang sekali
+const msTulis = () => { const t = LS.get(K_TOK, null); return !!(t && /files\.readwrite/.test(t.sc || '') && CFG.clientId); };
+const gUrl = (path, q) => 'https://graph.microsoft.com/v1.0/me/drive/root:/' + path.split('/').filter(Boolean).map(encodeURIComponent).join('/') + ':' + (q || '');
+const folderData = () => CFG.path.split('/').slice(0, -2).join('/'); // …/Data Aplikasi
+async function msKirimFile(nama, teks) { // simpan satu file kiriman ke OneDrive › Masukan iPhone (tidak menimpa file lain)
+  const at = await msToken(); if (!at) throw new Error('Sesi Microsoft habis. Masuk lagi di Pengaturan.');
+  const dir = folderData() + '/Masukan iPhone';
+  const put = () => fetch(gUrl(dir + '/' + nama, '/content?@microsoft.graph.conflictBehavior=fail'), { method: 'PUT', headers: { Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: teks });
+  let r = await put();
+  if (r.status === 404) { // folder belum ada → buat, lalu ulangi sekali
+    const c = await fetch(gUrl(folderData(), '/children'), { method: 'POST', headers: { Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Masukan iPhone', folder: {}, '@microsoft.graph.conflictBehavior': 'fail' }) });
+    if (c.ok || c.status === 409) r = await put();
+  }
+  if (r.status === 409) return 'ada'; // nama sama sudah ada: kiriman yang sama sudah tersimpan
+  if (r.status === 401 || r.status === 403) throw new Error('OneDrive menolak (izin tulis belum diberikan). Di Pengaturan tekan “Masuk ulang dengan Microsoft”.');
+  if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
+  return 'ok';
+}
 async function perbarui() {
   if (CFG.src === 'ms' && CFG.clientId) { const btn = $('#btnUpd'); btn.style.opacity = .4; const ok = await msAmbil(); btn.style.opacity = 1; if (ok) return; return; }
   pilihFile();
@@ -314,7 +334,7 @@ V.atur = () => {
       <label class="f">Lokasi file di OneDrive</label><input class="sel" id="path" value="${esc(CFG.path)}" autocapitalize="off" autocorrect="off" spellcheck="false" style="font-size:13px">
       <button class="btn pri" data-act="login">${masuk ? 'Masuk ulang dengan Microsoft' : 'Masuk dengan Microsoft'}</button>
       ${masuk ? `<button class="btn" data-act="ambil">Ambil data sekarang</button><button class="btn" data-act="logout">Keluar dari Microsoft</button><p class="hint">Sudah masuk${t && t.rtT ? ' sejak ' + new Date(t.rtT).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : ''}. Bila sesi habis, tekan “Masuk dengan Microsoft” lagi.</p>` : ''}
-      <p class="hint">Tombol ↻ di atas akan mengambil data langsung dari OneDrive. Bila login bermasalah, ganti ke “File dari OneDrive” – cara cadangan yang selalu bisa.</p>`
+      ${masuk && !msTulis() ? '<div class="box warn">Izin baru (V18): agar iPhone bisa mengirim ubahan langsung ke OneDrive, tekan “Masuk ulang dengan Microsoft” sekali dan setujui izin baca-tulis.</div>' : ''}<p class="hint">Tombol ↻ di atas akan mengambil data langsung dari OneDrive. Bila login bermasalah, ganti ke “File dari OneDrive” – cara cadangan yang selalu bisa.</p>`
     : `<button class="btn pri" data-act="file">Pilih file data</button>
       <ol class="steps hint"><li>Tekan ↻ (atau tombol di atas) → <b>Browse / Telusuri</b> → <b>OneDrive</b>.</li><li>Buka folder data aplikasi → <b>Ringkasan iPhone</b>.</li><li>Pilih <b>Monza iPhone Data.json</b>.</li></ol>
       <p class="hint">File ini diperbarui otomatis oleh aplikasi laptop (V13 ke atas) setiap ada perubahan data, setelah OneDrive selesai sinkron.</p>`}
@@ -322,7 +342,7 @@ V.atur = () => {
   ${D ? `<div class="card"><h2>Data yang tampil</h2>${kv('Dibuat di laptop', new Date(D.dibuat).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }))}${kv('Perangkat', esc(D.dev || '—'))}${kv('Versi aplikasi laptop', esc(D.appv || '—'))}${kv('Diambil lewat', D._sumber === 'ms' ? 'Login Microsoft' : 'File')}${kv('Isi', D.events.length + ' event · ' + D.invoices.length + ' invoice · ' + D.kas.length + ' catatan kas')}
     <button class="btn" data-act="hapus">Hapus data dari iPhone ini</button></div>` : ''}
   ${D && D.akun && D.akun.length ? `<div class="card"><h2>Akun</h2>${SES ? kv('Masuk sebagai', esc(SES.nama) + ' · ' + esc(PERAN_L[SES.peran])) + '<button class="btn" data-act="iphkeluar">Keluar / ganti akun</button>' : '<p class="hint" style="margin:0">Belum masuk.</p><a class="btn pri" href="#/">Masuk</a>'}${SES ? `<a class="btn" href="#/antrean">Antrean ubahan (${antre().length})</a>` : ''}<p class="hint">Saat aplikasi ditutup penuh lalu dibuka lagi, iPhone meminta masuk lagi – sama seperti di laptop.</p></div>` : ''}
-  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V17. Masuk di awal seperti di laptop; tombol tambah, ubah, dan hapus mengikuti peran. Event, Invoice, Kas (Commerce &amp; Finance); closing, Bahan, Set Kemasan, Menu &amp; Resep, Peralatan (Operation) – aturannya sama dengan laptop. Setiap simpan masuk antrean, lalu dikirim sebagai file ke OneDrive › Masukan iPhone dan diterapkan laptop saat dibuka. Klien/EO, Paket, Penawaran, Promo, HPP &amp; Harga Jual, impor GoPay, PDF, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
+  <div class="card"><h2>Tentang</h2><p class="hint" style="margin:0">Monza Workspace iPhone V18. Masuk di awal seperti di laptop; tombol tambah, ubah, dan hapus mengikuti peran. Event, Invoice, Kas (Commerce &amp; Finance); closing, Bahan, Set Kemasan, Menu &amp; Resep, Peralatan (Operation) – aturannya sama dengan laptop. Setiap simpan masuk antrean. Bila masuk Microsoft: Bahan, Set Kemasan, Menu &amp; Resep, dan Peralatan langsung tersimpan di OneDrive tanpa laptop; Event, Invoice, Kas, Closing dikirim sebagai file dan diterapkan laptop saat dibuka. Tanpa masuk Microsoft: semuanya lewat file ke OneDrive › Masukan iPhone. Klien/EO, Paket, Penawaran, Promo, HPP &amp; Harga Jual, impor GoPay, PDF, dan menutup closing tetap di laptop. Data tersimpan di iPhone ini, jadi tetap bisa dibuka tanpa internet.</p></div>`;
 };
 
 function vSelamat() {
@@ -634,13 +654,13 @@ const teksUsul = it => {
 const akunNm = id => ((D && D.akun) || []).find(a => a.id === id)?.nama || id || '';
 V.antrean = () => {
   const q = antre(), qf = LS.get(K_QF, null), punya = SES ? q.filter(it => !it.oleh || it.oleh === SES.id) : [];
-  return `<div class="card"><h2>Antrean ubahan (${q.length})</h2>${q.length ? q.map((it, i) => `<div class="li"><div class="m"><div class="t">${teksUsul(it)}</div><div class="d">${esc(akunNm(it.oleh))} · ${new Date(it.ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div><button class="lnk neg" data-act="iphhapus" data-i="${i}">Batalkan</button></div>`).join('') : kosong('Antrean kosong.')}
-  ${q.length ? (SES ? `<button class="btn pri" data-act="iphkirim">Kirim ${punya.length} ubahan ke laptop</button>${punya.length < q.length ? `<p class="hint">${q.length - punya.length} ubahan dibuat akun lain – masuk dengan akun itu untuk mengirimnya.</p>` : ''}<ol class="steps hint"><li>Pilih <b>Simpan ke File</b>.</li><li>Buka <b>OneDrive</b> → folder data aplikasi → <b>Masukan iPhone</b> → Simpan.</li><li>Laptop menerapkannya saat dibuka (atau sudah terbuka).</li></ol>` : `<a class="btn pri" href="#/masuk?k=${encodeURIComponent('#/antrean')}">Masuk untuk mengirim</a>`) : ''}</div>
+  return `<div class="card"><h2>Antrean ubahan (${q.length})</h2>${q.length ? q.map((it, i) => `<div class="li"><div class="m"><div class="t">${teksUsul(it)}</div>${it.gagal ? `<div class="d neg">Belum tersimpan: ${esc(it.gagal)}</div>` : msTulis() && langsungOp(it) ? '<div class="d">Akan langsung tersimpan di OneDrive.</div>' : ''}<div class="d">${esc(akunNm(it.oleh))} · ${new Date(it.ts).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div></div><button class="lnk neg" data-act="iphhapus" data-i="${i}">Batalkan</button></div>`).join('') : kosong('Antrean kosong.')}
+  ${q.length ? (SES ? `<button class="btn pri" data-act="iphkirim">Kirim ${punya.length} ubahan ${msTulis() ? 'ke OneDrive' : 'ke laptop'}</button>${punya.length < q.length ? `<p class="hint">${q.length - punya.length} ubahan dibuat akun lain – masuk dengan akun itu untuk mengirimnya.</p>` : ''}${msTulis() ? '<p class="hint">Terhubung ke Microsoft: ubahan <b>Bahan, Set Kemasan, Menu &amp; Resep (kecuali hapus menu), dan Peralatan</b> langsung tersimpan di OneDrive tanpa laptop. Event, Invoice, Kas, dan Closing dikirim ke OneDrive › Masukan iPhone dan diterapkan laptop saat dibuka.</p>' : ''}${msTulis() ? '' : '<ol class="steps hint"><li>Pilih <b>Simpan ke File</b>.</li><li>Buka <b>OneDrive</b> → folder data aplikasi → <b>Masukan iPhone</b> → Simpan.</li><li>Laptop menerapkannya saat dibuka (atau sudah terbuka).</li></ol>'}` : `<a class="btn pri" href="#/masuk?k=${encodeURIComponent('#/antrean')}">Masuk untuk mengirim</a>`) : ''}</div>
   ${qf ? `<div class="card"><h2>Pengiriman terakhir</h2><p class="hint" style="margin:0 0 8px">${qf.n} ubahan, ${new Date(qf.ts).toLocaleString('id-ID')}. Bila sudah tersimpan di OneDrive › Masukan iPhone, kosongkan dari antrean. Bila belum, kirim ulang (aman, tidak tercatat dua kali).</p><button class="btn" data-act="iphulang">Kirim ulang</button><button class="btn" data-act="iphklr">Sudah tersimpan – hapus dari antrean</button></div>` : ''}
   ${SES ? `<p class="hint">Masuk sebagai <b>${esc(SES.nama)}</b> (${esc(PERAN_L[SES.peran])}) · <button class="lnk" data-act="iphkeluar">Keluar</button></p>` : ''}`;
 };
-async function buatFileMasukan() {
-  const q = antre().filter(it => !it.oleh || it.oleh === SES.id); if (!q.length || !SES) return null;
+async function buatFileMasukan(pilih) {
+  const q = antre().filter(it => (!it.oleh || it.oleh === SES.id) && (!pilih || pilih(it))); if (!q.length || !SES) return null;
   const items = q.map(it => ({ id: it.id, jenis: it.jenis, d: it.d })), fid = 'M' + Date.now().toString(36).toUpperCase() + Math.random().toString(36).slice(2, 5).toUpperCase();
   const bukti = hex(await crypto.subtle.digest('SHA-256', enc(SES.hash + ':' + fid + ':' + JSON.stringify(items))));
   const isi = { fmt: 'monza-masukan', v: 2, id: fid, oleh: { id: SES.id, nama: SES.nama }, dibuat: new Date().toISOString(), items, bukti };
@@ -651,6 +671,119 @@ async function bagikanFile(fl) {
   try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Masukan Monza' }); return 'share'; } } catch (e) { if (e && e.name === 'AbortError') return 'batal'; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = fl.name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000); return 'unduh';
 }
+
+// ---------- V18: Operation (Bahan, Set Kemasan, Menu & Resep, Peralatan) langsung ke OneDrive – tanpa menunggu laptop ----------
+// Aturannya disalin dari laptop (mSimpanOp/mHapus). Setiap simpan membaca berkas terbaru di OneDrive, mengecek nomor revisi (_rev),
+// lalu menulis dengan pengaman versi berkas (If-Match) sehingga tidak bisa menimpa ubahan perangkat lain.
+const gU = (rel, q) => gUrl(folderData() + '/' + rel, q);
+const DIR_OP = { bahan: 'operation/bahan', setkemasan: 'operation/setkemasan', menu: 'operation/menu', peralatan: 'operation/peralatan' };
+const PFX_OP = { bahan: 'BH', setkemasan: 'SK', menu: 'MN', peralatan: 'AL' };
+const NM_OP = { bahan: 'bahan', setkemasan: 'set kemasan', menu: 'menu', peralatan: 'peralatan' };
+const safeId = id => String(id || 'tanpa-nomor').replace(/[^A-Za-z0-9_-]/g, '-').slice(0, 120);
+const idAman = v => String(v || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 24).toUpperCase();
+const isTgl = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+const iphStr = (v, n = 300) => String(v == null ? '' : v).slice(0, n);
+const iphTgl = v => isTgl(v) ? v : '';
+const iphRows = (Lr, f) => (Array.isArray(Lr) ? Lr : []).slice(0, 60).map(f);
+const decStr = (v, n = 20) => String(v == null ? '' : v).replace(/[^\d.,]/g, '').slice(0, n);
+const basiMsg = apa => apa + ' sudah diubah di perangkat lain sesudah data iPhone diambil. Ambil data terbaru di iPhone, lalu ulangi perubahannya.';
+const langsungOp = it => !!(it && it.d && DIR_OP[it.d.col] && (it.jenis === 'simpan' || (it.jenis === 'hapus' && it.d.col !== 'menu')));
+async function gBaca(at, rel) { // → { data, etag } atau null bila berkas tidak ada
+  const h = { Authorization: 'Bearer ' + at };
+  const m = await fetch(gU(rel), { headers: h }); if (m.status === 404) return null; if (!m.ok) throw new Error('OneDrive menolak (' + m.status + ').');
+  const meta = await m.json();
+  const c = await fetch(gU(rel, '/content'), { headers: h }); if (c.status === 404) return null; if (!c.ok) throw new Error('OneDrive menolak (' + c.status + ').');
+  let data; try { data = JSON.parse(await c.text()); } catch (e) { throw new Error('Berkas sedang disinkronkan OneDrive. Coba lagi sebentar lagi.'); }
+  return { data, etag: meta.eTag || meta.cTag || '' };
+}
+async function gTulisRec(at, rel, obj, etag) { // 'ok' | 'konflik'
+  const h = { Authorization: 'Bearer ' + at, 'Content-Type': 'application/json' };
+  if (etag) h['If-Match'] = etag;
+  const r = await fetch(gU(rel, '/content' + (etag ? '' : '?@microsoft.graph.conflictBehavior=fail')), { method: 'PUT', headers: h, body: JSON.stringify(obj, null, 2) });
+  if (r.status === 409 || r.status === 412) return 'konflik';
+  if (r.status === 401 || r.status === 403) throw new Error('OneDrive menolak (izin tulis belum diberikan).');
+  if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
+  return 'ok';
+}
+async function gDaftarRec(at, dir) { // baca semua berkas json di satu folder data
+  const h = { Authorization: 'Bearer ' + at }, out = [];
+  let url = gU(dir, '/children?$select=name&$top=200');
+  while (url) {
+    const r = await fetch(url, { headers: h }); if (r.status === 404) return out; if (!r.ok) throw new Error('OneDrive menolak (' + r.status + ').');
+    const j = await r.json();
+    for (const f of (j.value || [])) if (/\.json$/.test(f.name) && !/\.tmp-/.test(f.name)) { const c = await fetch(gU(dir + '/' + f.name, '/content'), { headers: h }); if (c.ok) { try { out.push(JSON.parse(await c.text())); } catch (e) { /* berkas rusak: lewati */ } } }
+    url = j['@odata.nextLink'] || '';
+  }
+  return out;
+}
+const jejakIph = cur => ({ _rev: ((cur && cur._rev) || 0) + 1, _upd: new Date().toISOString(), _dev: 'iPhone', _by: SES.nama, _peran: SES.peran, _via: 'iPhone' });
+const bacaCache = at => { const m = {}; return async (col, id) => { const k = col + '/' + id; if (!(k in m)) m[k] = id ? ((await gBaca(at, DIR_OP[col] + '/' + safeId(id) + '.json')) || {}).data || null : null; return m[k]; }; };
+async function terapkanOp(it, at) {
+  const d = it.d, col = d.col, apa = NM_OP[col];
+  if (!SES || !(PZ[SES.peran] || []).includes('op')) return { ok: false, alasan: 'Peran ini tidak berhak mengubah ' + apa + '.' };
+  const rel = id => DIR_OP[col] + '/' + safeId(id) + '.json', baca = bacaCache(at);
+  if (it.jenis === 'hapus') {
+    const r = await gBaca(at, rel(d.key)); if (!r) return { ok: true, sudah: true };
+    if ((r.data._rev || 0) !== num(d.base)) return { ok: false, alasan: basiMsg(apa + ' ' + d.key) };
+    if (col === 'bahan') { const di = [...(await gDaftarRec(at, DIR_OP.menu)).filter(m => (m.resep || []).some(x => x.bahanId === r.data.id)).map(m => m.nama), ...(await gDaftarRec(at, DIR_OP.setkemasan)).filter(st => (st.isi || []).some(x => x.bahanId === r.data.id)).map(st => 'set ' + st.nama)]; if (di.length) return { ok: false, alasan: 'Bahan "' + r.data.nama + '" dipakai di ' + di.join(', ') + '. Hapus dari resep dulu.' }; }
+    if (col === 'setkemasan') { const di = (await gDaftarRec(at, DIR_OP.menu)).filter(m => (m.resep || []).some(x => x.setId === r.data.id)).map(m => m.nama); if (di.length) return { ok: false, alasan: 'Set "' + r.data.nama + '" dipakai di resep ' + di.join(', ') + '. Hapus dari resep dulu.' }; }
+    const x = await fetch(gU(rel(d.key)), { method: 'DELETE', headers: { Authorization: 'Bearer ' + at, 'If-Match': r.etag } });
+    if (x.status === 412) return { ok: false, alasan: basiMsg(apa) }; if (!x.ok && x.status !== 404) throw new Error('OneDrive menolak (' + x.status + ').');
+    lokalOp(col, d.key, null); return { ok: true };
+  }
+  const src = d.rec || {}, base = num(d.base);
+  let ex = null, etag = '';
+  if (src.id) { const r = await gBaca(at, rel(src.id)); if (!r) return { ok: false, alasan: 'Data ' + apa + ' "' + (src.nama || src.id) + '" sudah tidak ada (dihapus di perangkat lain).' }; ex = r.data; etag = r.etag; }
+  else { const r = await gBaca(at, rel(PFX_OP[col] + '-IPH-' + idAman(it.id))); if (r) { if (r.data.iph === it.id) return { ok: true, sudah: true }; return { ok: false, alasan: 'Nomor data bentrok, coba kirim lagi.' }; } }
+  if (ex && ex.iphU === it.id) return { ok: true, sudah: true };
+  if (ex && (ex._rev || 0) !== base) return { ok: false, alasan: basiMsg('Data ' + apa + ' "' + (ex.nama || ex.id) + '"') };
+  const F = ex ? clone(ex) : { id: PFX_OP[col] + '-IPH-' + idAman(it.id) };
+  F.nama = iphStr(src.nama, 160).trim();
+  if (!F.nama) return { ok: false, alasan: 'Nama ' + apa + ' wajib diisi.' };
+  let rec;
+  if (col === 'bahan') {
+    F.kategori = src.kategori === 'kemasan' ? 'kemasan' : 'bahan'; F.beliJumlah = decStr(src.beliJumlah); F.satuan = SATS.includes(src.satuan) ? src.satuan : 'gram';
+    F.beliHarga = String(num(src.beliHarga) || ''); F.tglHarga = iphTgl(src.tglHarga); F.catatan = iphStr(src.catatan, 500); rec = F;
+  } else if (col === 'setkemasan') {
+    const isi = iphRows(src.isi, r => ({ bahanId: r.bahanId, qty: decStr(r.qty) }));
+    for (const r of isi) if (!(await baca('bahan', r.bahanId))) r.bahanId = '';
+    F.isi = isi.filter(x => x.bahanId); F.catatan = iphStr(src.catatan, 500); rec = F;
+  } else if (col === 'menu') {
+    F.aktif = src.aktif !== false; F.catatan = iphStr(src.catatan, 2000);
+    const rs = iphRows(src.resep, r => r);
+    const res = [];
+    for (const r of rs) {
+      if (r.setId && await (async () => { const g = await gBaca(at, DIR_OP.setkemasan + '/' + safeId(r.setId) + '.json'); return !!g; })()) res.push({ setId: r.setId, takaran: decStr(r.takaran) });
+      else if (r.bahanId && await baca('bahan', r.bahanId)) res.push({ bahanId: r.bahanId, takaran: decStr(r.takaran) });
+    }
+    F.resep = res; if (!ex) F.harga = ''; rec = F;
+  } else {
+    const ds = ((D && D.dompet) || []).map(x => x.id), KA = RAW().katAlat || {}, KO = RAW().kondisi || {}, PR = RAW().pribadi || {};
+    F.kategori = KA[src.kategori] ? src.kategori : 'lain'; F.kondisi = KO[src.kondisi] ? src.kondisi : 'baik';
+    F.tglBeli = iphTgl(src.tglBeli); F.harga = String(num(src.harga) || ''); F.catatan = iphStr(src.catatan, 500);
+    F.dompet = ds.includes(src.dompet) || PR[src.dompet] ? src.dompet : 'bca';
+    F.servis = iphRows(src.servis, x => ({ tgl: iphTgl(x.tgl), ket: iphStr(x.ket, 160), biaya: String(num(x.biaya) || ''), dompet: ds.includes(x.dompet) ? x.dompet : 'tunai' })).filter(x => x.ket || num(x.biaya));
+    if (F.dompet === 'talangan' && src.diganti) { F.diganti = true; F.gantiTgl = iphTgl(src.gantiTgl); F.gantiDompet = ds.includes(src.gantiDompet) ? src.gantiDompet : 'bca'; if (!F.gantiTgl) return { ok: false, alasan: 'Isi tanggal diganti untuk talangan "' + F.nama + '".' }; }
+    else F.diganti = false;
+    rec = { ...F };
+    if (rec.dompet !== 'talangan') { delete rec.diganti; delete rec.gantiTgl; delete rec.gantiDompet; }
+    else if (!rec.diganti) { delete rec.gantiTgl; delete rec.gantiDompet; }
+    if (!ex) rec.servis = rec.servis || [];
+  }
+  if (ex) rec.iphU = it.id; else rec.iph = it.id;
+  const out = { ...rec, ...jejakIph(ex) };
+  const w = await gTulisRec(at, rel(out.id), out, ex ? etag : '');
+  if (w === 'konflik') return { ok: false, alasan: basiMsg('Data ' + apa) };
+  lokalOp(col, out.id, out); return { ok: true };
+}
+function lokalOp(col, id, rec) { // tampilan iPhone langsung ikut berubah (laptop mengambil dari OneDrive sendiri)
+  const R = RAW(); if (!R || !R[col]) return;
+  const pr = col === 'menu' && rec ? { id: rec.id, nama: rec.nama || '', harga: num(rec.harga), aktif: rec.aktif !== false, resep: rec.resep || [], catatan: rec.catatan || '', _rev: rec._rev || 0 } : rec;
+  const i = R[col].findIndex(x => x.id === id);
+  if (!pr) { if (i >= 0) R[col].splice(i, 1); } else if (i >= 0) R[col][i] = pr; else R[col].push(pr);
+  LS.set(K_DATA, D);
+}
+
 // ---------- Ikat isian ----------
 function ikat(el) {
   const b = el.dataset.b; if (!b || !FS) return false;
@@ -683,9 +816,32 @@ document.addEventListener('click', async e => {
   if (a === 'iphlogin') { const e2 = $('#lg-e'); b.disabled = true; b.textContent = 'Memeriksa…'; await new Promise(r => setTimeout(r, 30)); const r = await masukIn($('#lg-u').value, $('#lg-p').value); b.disabled = false; b.textContent = 'Masuk'; if (!r.ok) { e2.hidden = false; e2.textContent = r.msg; return; } LS.set('mz_iph_last', SES.id); toast('Masuk sebagai ' + SES.nama + '.'); FS = null; if (b.dataset.k) go(b.dataset.k); else render(); return; }
   if (a === 'iphkeluar') { SES = null; SS.set(null); FS = null; go('#/'); return; }
   if (a === 'iphhapus') { const q = antre(); q.splice(+b.dataset.i, 1); setAntre(q); render(); return; }
+  if (a === 'iphkirim' && msTulis() && SES) { // V18: Operation langsung ke OneDrive; sisanya dikirim sebagai file untuk laptop
+    b.disabled = true; const t0 = b.textContent; b.textContent = 'Mengirim…';
+    try {
+      const at = await msToken(); if (!at) throw new Error('Sesi Microsoft habis. Masuk lagi di Pengaturan.');
+      let q = antre(), ok = 0, gagal = 0;
+      for (const it of q.filter(x => (!x.oleh || x.oleh === SES.id) && langsungOp(x))) {
+        let r; try { r = await terapkanOp(it, at); } catch (err) { r = { ok: false, alasan: (err && err.message) || 'Gagal terhubung ke OneDrive.', sementara: true }; }
+        q = antre(); const i = q.findIndex(x => x.id === it.id); if (i < 0) continue;
+        if (r.ok) { q.splice(i, 1); ok++; } else { q[i] = { ...q[i], gagal: r.alasan }; gagal++; }
+        setAntre(q);
+      }
+      let kirimLaptop = 0;
+      const fl = await buatFileMasukan(x => !langsungOp(x));
+      if (fl) { LS.set(K_QF, { name: fl.name, text: fl.text, n: fl.n, ids: fl.ids, ts: Date.now() }); await msKirimFile(fl.name, fl.text); const ids = new Set(fl.ids); setAntre(antre().filter(x => !ids.has(x.id))); LS.del(K_QF); kirimLaptop = fl.n; }
+      toast([ok ? ok + ' tersimpan langsung di OneDrive' : '', kirimLaptop ? kirimLaptop + ' dikirim untuk diterapkan laptop' : '', gagal ? gagal + ' perlu dicek (lihat antrean)' : ''].filter(Boolean).join(' · ') || 'Tidak ada yang dikirim.', 6000);
+    } catch (err) { toast((err && err.message) || 'Gagal mengirim.', 6000); }
+    render(); return;
+  }
   if (a === 'iphkirim' || a === 'iphulang') {
     const fl = a === 'iphulang' ? LS.get(K_QF, null) : await buatFileMasukan(); if (!fl) return;
     LS.set(K_QF, { name: fl.name, text: fl.text, n: fl.n, ids: fl.ids, ts: Date.now() });
+    if (msTulis()) { // V18: langsung ke OneDrive, tanpa aplikasi Files
+      b.disabled = true; const t0 = b.textContent; b.textContent = 'Mengirim…';
+      try { await msKirimFile(fl.name, fl.text); const ids = new Set(fl.ids || []); setAntre(antre().filter(it => !ids.has(it.id))); LS.del(K_QF); toast('Terkirim ke OneDrive (' + fl.n + ' ubahan). Laptop menerapkannya saat dibuka.', 5200); render(); return; }
+      catch (err) { b.disabled = false; b.textContent = t0; toast((err && err.message ? err.message : 'Gagal mengirim') + ' Memakai cara file…', 5200); }
+    }
     const r = await bagikanFile(fl); if (r === 'batal') toast('Pengiriman dibatalkan. Antrean tetap tersimpan.'); else toast(r === 'unduh' ? 'File diunduh. Simpan ke OneDrive › Masukan iPhone.' : 'Pilih Simpan ke File → OneDrive › Masukan iPhone.', 5200);
     render(); return;
   }
