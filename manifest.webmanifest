@@ -1,15 +1,2 @@
-{
-  "name": "Monza Workspace",
-  "short_name": "Monza",
-  "description": "Monza Coffee Workspace untuk iPhone – masuk per peran; lihat & ubah event, invoice, kas, closing, bahan, resep, dan peralatan; laporan.",
-  "start_url": "./",
-  "scope": "./",
-  "display": "standalone",
-  "background_color": "#FBF7F1",
-  "theme_color": "#FBF7F1",
-  "lang": "id",
-  "icons": [
-    { "src": "icon-180.png", "sizes": "180x180", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
-  ]
-}
+{ "name": "Monza Workspace (pindah ke website)", "short_name": "Monza", "start_url": "./", "scope": "./", "display": "standalone", "background_color": "#FBF7F1", "theme_color": "#FBF7F1",
+  "icons": [{ "src": "icon-180.png", "sizes": "180x180", "type": "image/png" }, { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }] }
